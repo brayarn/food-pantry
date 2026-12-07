@@ -2,20 +2,39 @@
 
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.config import Settings, get_settings
+from app.db import make_engine
+from app.deps import SESSION_COOKIE, NotAuthenticated
+from app.routes import auth
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     app = FastAPI(title="Pantry Referral Guide")
     app.state.settings = settings
+    app.state.engine = make_engine(settings.database_url)
+
+    @app.exception_handler(NotAuthenticated)
+    def not_authenticated(request: Request, _exc: NotAuthenticated):
+        # A person opening a page is sent to sign in; any other request
+        # (a form post, curl, a script) is refused outright with 401.
+        if request.method == "GET":
+            response = RedirectResponse("/login", status_code=status.HTTP_303_SEE_OTHER)
+        else:
+            response = JSONResponse(
+                {"detail": "Sign in required"}, status_code=status.HTTP_401_UNAUTHORIZED
+            )
+        response.delete_cookie(SESSION_COOKIE, path="/")
+        return response
 
     @app.get("/healthz")
     def healthz() -> dict:
         return {"status": "ok"}
 
+    app.include_router(auth.router)
     return app
 
 
