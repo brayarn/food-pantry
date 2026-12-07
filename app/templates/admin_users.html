@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Accounts · Pantry Referral Guide{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Accounts</h1>
+  {% if notice %}<p class="ok" role="status">{{ notice }}</p>{% endif %}
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <table>
+    <thead><tr><th>Username</th><th>Role</th><th>Created (UTC)</th><th></th></tr></thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td>{{ u.username }}</td>
+        <td>{{ u.role }}</td>
+        <td>{{ u.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td>
+          {% if not u.is_admin %}
+          <form method="post" action="/admin/users/{{ u.id }}/delete">
+            <button class="danger" type="submit">Delete</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Create a regular account</h2>
+  <form method="post" action="/admin/users">
+    <label for="new-username">Username</label>
+    <input id="new-username" name="username" autocomplete="off" required>
+    <label for="new-password">Password</label>
+    <input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="8">
+    <button type="submit">Create account</button>
+  </form>
+</div>
+{% endblock %}
