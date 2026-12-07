@@ -1,0 +1,17 @@
+name: tests
+
+# Run the test suite on every push and pull request (Lecture 8: CI triggers).
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install Python and dependencies
+        run: uv sync
+      - name: Run tests
+        run: uv run pytest -q
