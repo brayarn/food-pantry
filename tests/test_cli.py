@@ -1,8 +1,8 @@
-from sqlalchemy import select
+from sqlalchemy import insert, select
 
 from app import accounts
-from app.cli import create_admin
-from app.db import users
+from app.cli import create_admin, latency_report
+from app.db import referral_sheets, users, utcnow
 
 
 def scripted(*answers):
@@ -53,3 +53,31 @@ def test_gives_up_after_three_bad_attempts(engine):
     assert code == 1
     with engine.connect() as conn:
         assert conn.execute(select(users)).first() is None
+
+
+def test_latency_report_with_no_sheets(engine):
+    assert "No saved sheets yet" in latency_report(engine)
+
+
+def test_latency_report_summarizes_saved_sheets(engine):
+    with engine.begin() as conn:
+        user = accounts.create_user(conn, "alice", "alice password", "user")
+        for latency_ms, tokens, problems in [
+            (4000, 80, "[]"),
+            (6000, 90, '["Phone number (555) 010-9999 is not in the directory."]'),
+            (8000, 100, "[]"),
+        ]:
+            conn.execute(
+                insert(referral_sheets).values(
+                    user_id=user.id, created_at=utcnow(), area="20747", weekday=5,
+                    start_min=540, end_min=720, facts_json="[]", model_text="x",
+                    model_name="tiny-model", check_problems_json=problems,
+                    latency_ms=latency_ms, completion_tokens=tokens,
+                )
+            )
+    report = latency_report(engine)
+    assert "Sheets measured: 3 (model: tiny-model)" in report
+    assert "median 6.0 s" in report
+    assert "min 4.0 s, max 8.0 s" in report
+    assert "median 15.0 tokens/s" in report  # 20, 15, 12.5 tokens/s
+    assert "flagged by the output check: 1 of 3 (33%)" in report

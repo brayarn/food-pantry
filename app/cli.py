@@ -72,6 +72,60 @@ def create_admin_main() -> None:
     sys.exit(create_admin(engine))
 
 
+def _percentile(values: list[float], pct: float) -> float:
+    """Nearest-rank percentile of a non-empty list."""
+    ordered = sorted(values)
+    rank = max(1, -(-len(ordered) * pct // 100))  # ceiling
+    return ordered[int(rank) - 1]
+
+
+def latency_report(engine: Engine) -> str:
+    """Summarize how long the model took per saved sheet, for the README."""
+    from sqlalchemy import select
+
+    from app.db import referral_sheets
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(
+                referral_sheets.c.latency_ms,
+                referral_sheets.c.completion_tokens,
+                referral_sheets.c.check_problems_json,
+                referral_sheets.c.model_name,
+            )
+        ).all()
+    if not rows:
+        return "No saved sheets yet. Write a few referral sheets, then run this again."
+
+    latencies = [r.latency_ms for r in rows]
+    rates = [
+        r.completion_tokens / (r.latency_ms / 1000)
+        for r in rows
+        if r.completion_tokens and r.latency_ms
+    ]
+    flagged = sum(1 for r in rows if json.loads(r.check_problems_json))
+    models = ", ".join(sorted({r.model_name for r in rows}))
+    lines = [
+        f"Sheets measured: {len(rows)} (model: {models})",
+        f"Model latency per sheet: median {_percentile(latencies, 50) / 1000:.1f} s, "
+        f"p90 {_percentile(latencies, 90) / 1000:.1f} s, "
+        f"min {min(latencies) / 1000:.1f} s, max {max(latencies) / 1000:.1f} s",
+    ]
+    if rates:
+        lines.append(f"Generation speed: median {_percentile(rates, 50):.1f} tokens/s")
+    lines.append(
+        f"Sheets flagged by the output check: {flagged} of {len(rows)} "
+        f"({100 * flagged / len(rows):.0f}%)"
+    )
+    return "\n".join(lines)
+
+
+def latency_report_main() -> None:
+    engine = make_engine(get_settings().database_url)
+    init_db(engine)
+    print(latency_report(engine))
+
+
 def import_pantries_main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="import-pantries",
