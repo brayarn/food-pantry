@@ -1,0 +1,14 @@
+<ul class="slots">
+  {% for s in m.slots %}
+  <li>
+    <strong>{{ s.when }}</strong>
+    {% if s.upcoming %}<br>Next: {{ s.upcoming | map("nice_date") | join(" and ") }}
+    {% elif s.frequency %}<br>Next date unknown: call to confirm.{% endif %}
+    {% if s.appointment_only %}<br>Appointment required.{% endif %}
+    {% if s.residents_only %}<br>Residents only: {{ s.residents_only }}{% endif %}
+    {% if s.requirements %}<br>Bring: {{ s.requirements }}{% endif %}
+    {% if s.service_model %}<br>Pickup: {{ s.service_model }}{% endif %}
+    {% if s.notes %}<br><span class="muted">Note: {{ s.notes }}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>

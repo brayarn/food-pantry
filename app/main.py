@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from app.config import Settings, get_settings
 from app.db import make_engine
 from app.deps import SESSION_COOKIE, NotAuthenticated
-from app.routes import admin, auth
+from app.routes import admin, auth, referrals
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -36,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(auth.router)
     app.include_router(admin.router)
+    app.include_router(referrals.router)
     return app
 
 

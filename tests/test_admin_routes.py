@@ -25,7 +25,7 @@ def test_admin_creates_a_regular_account_that_can_sign_in(app):
 
     carol = browser(app)  # a separate browser session
     assert login(carol, "carol", "carol password").status_code == 303
-    assert "Welcome, carol" in carol.get("/").text
+    assert "<span>carol</span>" in carol.get("/").text
     with app.state.engine.connect() as conn:
         role = conn.execute(select(users.c.role).where(users.c.username == "carol")).scalar_one()
     assert role == "user"

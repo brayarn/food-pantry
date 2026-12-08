@@ -5,6 +5,7 @@ checks it against the database on every request (Lecture 14). The user ID is
 always taken from the session, never from the browser.
 """
 
+from datetime import date
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request, status
@@ -17,6 +18,15 @@ from app.accounts import User
 SESSION_COOKIE = "session_token"
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+
+def nice_date(value) -> str:
+    """'2026-12-12' or a date/datetime -> 'Sat, Dec 12'."""
+    d = date.fromisoformat(value) if isinstance(value, str) else value
+    return f"{d:%a}, {d:%b} {d.day}"
+
+
+templates.env.filters["nice_date"] = nice_date
 
 
 class NotAuthenticated(Exception):

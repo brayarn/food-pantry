@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Pantries near {{ result.area }} · Pantry Referral Guide{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Pantries near {{ result.area }}</h1>
+  <p>Open {{ result.window }}{% if result.center_found %}, within {{ radius }} miles{% endif %}. Closest first.</p>
+  {% if not result.center_found %}
+  <p class="muted">No listed pantry is in {{ result.area }}, so the app cannot tell what is nearby. Try a neighboring ZIP code or the city name.</p>
+  {% endif %}
+  <p><a href="/">Change the search</a></p>
+</div>
+
+{% for m in result.matches %}
+<div class="card">
+  <h2>{{ m.name }}</h2>
+  <p>{{ m.full_address }}{% if m.distance_miles is not none %} · {{ m.distance_miles }} mi{% endif %}<br>
+     {% if m.phone %}Phone: {{ m.phone }}{% else %}No phone listed{% endif %}</p>
+  {% include "_slots.html" %}
+</div>
+{% else %}
+<div class="card">
+  <p>No pantries in the directory match that area and window. Try a wider window or another day.</p>
+</div>
+{% endfor %}
+
+{% block after_results %}{% endblock %}
+{% include "_directory_note.html" %}
+{% endblock %}

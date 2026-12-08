@@ -1,8 +1,32 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="card">
-  <h1>Welcome, {{ user.username }}</h1>
-  <p>Find pantries open when your client can pick up food, then turn them into a plain-language referral sheet.</p>
-  <p class="muted">Pantry search and referral sheets are coming in the next step.</p>
+  <h1>Find a pantry for your client</h1>
+  <p>Enter where the client is and when they can pick up food. The app lists pantries open in that window, then can write a plain-language referral sheet.</p>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form method="get" action="/search">
+    <label for="area">ZIP code or city</label>
+    <input id="area" name="area" placeholder="20747 or Laurel" required value="{{ form.area }}">
+    <div class="row">
+      <div>
+        <label for="day">Day</label>
+        <select id="day" name="day">
+          {% for name in weekdays %}
+          <option value="{{ loop.index0 }}" {% if form.day == loop.index0|string %}selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="start">From</label>
+        <input id="start" name="start" type="time" required value="{{ form.start }}">
+      </div>
+      <div>
+        <label for="end">To</label>
+        <input id="end" name="end" type="time" required value="{{ form.end }}">
+      </div>
+    </div>
+    <button type="submit">Find pantries</button>
+  </form>
 </div>
+{% include "_directory_note.html" %}
 {% endblock %}

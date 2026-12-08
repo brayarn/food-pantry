@@ -20,7 +20,7 @@ def test_login_sets_an_httponly_session_cookie(app):
     assert "samesite=lax" in cookie.lower()
     home = client.get("/")
     assert home.status_code == 200
-    assert "Welcome, alice" in home.text
+    assert "<span>alice</span>" in home.text
 
 
 def test_failed_logins_share_one_generic_message(app):

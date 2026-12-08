@@ -31,15 +31,22 @@ def _bool(value: str | None, default: bool) -> bool:
 @dataclass(frozen=True)
 class Settings:
     database_url: str
-    session_ttl_hours: int
-    cookie_secure: bool
+    session_ttl_hours: int = 8
+    cookie_secure: bool = False
+    # Pantries farther than this from the searched area are left out.
+    search_radius_miles: float = 3.0
+    # "Today" for working out a pantry's next dates.
+    timezone: str = "America/New_York"
 
 
 def get_settings() -> Settings:
     load_dotenv()
+    env = os.environ.get
     return Settings(
-        database_url=os.environ.get("DATABASE_URL", "sqlite:///./pantry.db"),
-        session_ttl_hours=int(os.environ.get("SESSION_TTL_HOURS", "8")),
+        database_url=env("DATABASE_URL", "sqlite:///./pantry.db"),
+        session_ttl_hours=int(env("SESSION_TTL_HOURS", "8")),
         # Set COOKIE_SECURE=true once the site is served over HTTPS.
-        cookie_secure=_bool(os.environ.get("COOKIE_SECURE"), False),
+        cookie_secure=_bool(env("COOKIE_SECURE"), False),
+        search_radius_miles=float(env("SEARCH_RADIUS_MILES", "3")),
+        timezone=env("APP_TIMEZONE", "America/New_York"),
     )

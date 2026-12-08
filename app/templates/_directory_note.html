@@ -1,0 +1,8 @@
+<p class="muted small">
+  {% if latest %}
+  Directory: {{ attribution }}, {{ latest.pantry_count }} pantries, pulled {{ latest.pulled_at.strftime("%Y-%m-%d %H:%M") }} UTC.
+  Hours change: ask the client to call ahead.
+  {% else %}
+  The pantry directory is empty. An administrator needs to run <code>uv run import-pantries</code>.
+  {% endif %}
+</p>

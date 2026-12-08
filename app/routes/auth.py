@@ -1,4 +1,4 @@
-"""Sign in, sign out, and the signed-in home page."""
+"""Sign in and sign out."""
 
 from typing import Annotated
 
@@ -7,8 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.engine import Engine
 
 from app import accounts
-from app.accounts import User
-from app.deps import SESSION_COOKIE, current_user, get_engine, templates
+from app.deps import SESSION_COOKIE, get_engine, templates
 
 router = APIRouter()
 
@@ -66,8 +65,3 @@ def logout(request: Request, engine: Engine = Depends(get_engine)):
     response = RedirectResponse("/login", status_code=status.HTTP_303_SEE_OTHER)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return response
-
-
-@router.get("/", response_class=HTMLResponse)
-def home(request: Request, user: User = Depends(current_user)):
-    return templates.TemplateResponse(request, "home.html", {"user": user})
