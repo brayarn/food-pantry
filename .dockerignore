@@ -1,0 +1,11 @@
+.git
+.github
+.venv
+.pytest_cache
+**/__pycache__
+.env
+*.db
+*.sqlite3
+*.pem
+tests
+deploy
