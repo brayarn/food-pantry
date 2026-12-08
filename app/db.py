@@ -61,13 +61,13 @@ pantries = Table(
     metadata,
     Column("id", Integer, primary_key=True),
     Column("agency_ref", String(64), nullable=False, unique=True),
-    Column("name", String(255), nullable=False),
-    Column("address", String(255), nullable=False),
-    Column("city", String(100)),
+    Column("name", Text, nullable=False),
+    Column("address", Text, nullable=False),
+    Column("city", Text),
     Column("state", String(20)),
-    Column("county", String(100)),
+    Column("county", Text),
     Column("zip", String(10), index=True),
-    Column("phone", String(40)),
+    Column("phone", Text),
     Column("latitude", Float),
     Column("longitude", Float),
 )
@@ -87,13 +87,13 @@ pantry_hours = Table(
     Column("weekday", Integer, nullable=False),  # 0 = Monday ... 6 = Sunday
     Column("start_min", Integer, nullable=False),  # minutes after midnight
     Column("end_min", Integer, nullable=False),
-    Column("frequency", String(100)),
+    Column("frequency", Text),
     Column("appointment_only", Boolean, nullable=False, default=False),
-    Column("residents_only", String(255)),
+    Column("residents_only", Text),
     Column("requirements", Text),
     Column("notes", Text),
-    Column("food_format", String(255)),
-    Column("service_model", String(255)),
+    Column("food_format", Text),
+    Column("service_model", Text),
 )
 
 # A saved referral sheet. It keeps a copy of the facts it was written from, so
