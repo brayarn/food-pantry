@@ -1,20 +1,23 @@
 """Setup commands run from a shell on the app host or in its container.
 
-    uv run init-db        # create the tables
-    uv run create-admin   # one-time: create the administrator account
+    uv run init-db          # create the tables
+    uv run create-admin     # one-time: create the administrator account
+    uv run import-pantries  # pull the current pantry directory
 
 In the deployed stack: docker compose exec app uv run create-admin
 """
 
+import argparse
 import getpass
+import json
 import sys
 from collections.abc import Callable
 
 from sqlalchemy.engine import Engine
 
-from app import accounts
+from app import accounts, directory
 from app.config import get_settings
-from app.db import init_db, make_engine
+from app.db import init_db, make_engine, utcnow
 from app.security import ValidationError
 
 MAX_ATTEMPTS = 3
@@ -67,3 +70,40 @@ def create_admin_main() -> None:
     engine = make_engine(get_settings().database_url)
     init_db(engine)  # harmless if init-db already ran
     sys.exit(create_admin(engine))
+
+
+def import_pantries_main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="import-pantries",
+        description="Replace the pantry directory with the food bank's current data.",
+    )
+    parser.add_argument(
+        "--file",
+        help="Load a saved ArcGIS query response (JSON) instead of downloading.",
+    )
+    parser.add_argument(
+        "--source",
+        default=directory.DEFAULT_SOURCE,
+        help="ArcGIS feature layer query URL to download from.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.file:
+        with open(args.file) as f:
+            data = json.load(f)
+        pages = data if isinstance(data, list) else [data]
+        source = f"file:{args.file}"
+    else:
+        print(f"Downloading from {args.source} ...")
+        pages = list(directory.fetch_pages(args.source))
+        source = args.source
+    records = directory.features_from_pages(pages)
+
+    engine = make_engine(get_settings().database_url)
+    init_db(engine)
+    with engine.begin() as conn:
+        pantry_count, slot_count = directory.load_directory(conn, records, source, utcnow())
+    print(
+        f"Loaded {pantry_count} pantries with {slot_count} distribution slots "
+        f"from {len(records)} records."
+    )

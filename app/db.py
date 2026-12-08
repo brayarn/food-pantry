@@ -7,14 +7,17 @@ PostgreSQL (deployed) and SQLite (local runs and tests).
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Column,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     MetaData,
     String,
     Table,
+    Text,
     create_engine,
     event,
 )
@@ -50,6 +53,58 @@ sessions = Table(
     Column("created_at", DateTime, nullable=False),
     Column("expires_at", DateTime, nullable=False),
     Column("revoked_at", DateTime, nullable=True),
+)
+
+# The pantry directory, replaced as a whole by each `uv run import-pantries`.
+pantries = Table(
+    "pantries",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("agency_ref", String(64), nullable=False, unique=True),
+    Column("name", String(255), nullable=False),
+    Column("address", String(255), nullable=False),
+    Column("city", String(100)),
+    Column("state", String(20)),
+    Column("county", String(100)),
+    Column("zip", String(10), index=True),
+    Column("phone", String(40)),
+    Column("latitude", Float),
+    Column("longitude", Float),
+)
+
+# One row per distribution slot: a pantry open Saturdays 9-11 has one row.
+pantry_hours = Table(
+    "pantry_hours",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column(
+        "pantry_id",
+        Integer,
+        ForeignKey("pantries.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("weekday", Integer, nullable=False),  # 0 = Monday ... 6 = Sunday
+    Column("start_min", Integer, nullable=False),  # minutes after midnight
+    Column("end_min", Integer, nullable=False),
+    Column("frequency", String(100)),
+    Column("appointment_only", Boolean, nullable=False, default=False),
+    Column("residents_only", String(255)),
+    Column("requirements", Text),
+    Column("notes", Text),
+    Column("food_format", String(255)),
+    Column("service_model", String(255)),
+)
+
+# When the directory was last pulled, so every page can show its age.
+directory_imports = Table(
+    "directory_imports",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("source", String(500), nullable=False),
+    Column("pulled_at", DateTime, nullable=False),
+    Column("pantry_count", Integer, nullable=False),
+    Column("slot_count", Integer, nullable=False),
 )
 
 
