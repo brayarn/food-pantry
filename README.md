@@ -52,8 +52,45 @@ so copies drift out of date.
 
 ## Architecture
 
-_Coming with the deployment step: a sketch tracing a request from the browser
-through nginx and FastAPI to vLLM and PostgreSQL._
+```mermaid
+flowchart LR
+    user["Volunteer's browser<br/>(public internet)"]
+    subgraph aws["AWS default VPC"]
+        subgraph apphost["EC2 pantry-app · sg: port 80 from anywhere"]
+            nginx["nginx :80<br/>the only public endpoint"]
+            app["FastAPI app :8000<br/>sign-in, search, output check"]
+            db[("PostgreSQL :5432<br/>internal Docker network")]
+        end
+        subgraph modelhost["EC2 pantry-model (m7i-flex.large) · sg: port 8000 from pantry-app only"]
+            vllm["vLLM :8000<br/>SmolLM2-135M-Instruct<br/>API key required"]
+        end
+    end
+    user -- "HTTP :80" --> nginx
+    nginx -- "proxy, frontend network" --> app
+    app -- "SQL, backend network" --> db
+    app -- "POST /v1/chat/completions<br/>private IP + API key" --> vllm
+```
+
+**What a user can reach:** only `http://<APP_PUBLIC_IP>` (nginx on port 80).
+The app container has no published port, PostgreSQL sits on a Docker network
+marked `internal` with no published port, and vLLM's port 8000 accepts
+connections only from instances in the app's security group.
+
+**One request, "Write a referral sheet":**
+
+1. The browser posts the area, day and pickup window to `/sheets` on nginx,
+   which forwards it to the app.
+2. The app checks the session cookie against the `sessions` table in
+   PostgreSQL. With no valid session, it answers 401 and stops.
+3. The app searches the `pantries` and `pantry_hours` tables for pantries open
+   in that window near that area.
+4. It sends only those facts to vLLM's OpenAI-compatible endpoint on the model
+   instance's private IP, with the API key.
+5. vLLM returns the note. The app checks its phone numbers and times against
+   the directory and records the latency.
+6. The app saves the sheet in `referral_sheets` with the user's ID and
+   redirects to `/sheets/<id>`. Later reads of that page are filtered by the
+   signed-in user's ID.
 
 ## Running locally
 
@@ -95,12 +132,64 @@ directory before the sheet is shown.
 
 ## Deployment
 
-_Coming: deploying vLLM, configuring the app, setting up the admin account,
-and shutting down resources that incur charges._
+**[deploy/DEPLOY.md](deploy/DEPLOY.md)** has the full step-by-step guide:
+security groups, both EC2 instances, the deployment checks, and shutting
+everything down. In short:
+
+1. **Model instance** (m7i-flex.large, security group allows port 8000 only
+   from the app's security group):
+   ```bash
+   export VLLM_API_KEY="$(openssl rand -hex 24)"
+   ./deploy/model/run-vllm.sh
+   ```
+2. **App instance**: clone the repo, then `cp .env.example .env` and set:
+
+   | Setting | Value |
+   | --- | --- |
+   | `POSTGRES_PASSWORD` | `<DB_PASSWORD>` (letters and digits) |
+   | `VLLM_BASE_URL` | `http://<MODEL_PRIVATE_IP>:8000/v1` |
+   | `VLLM_API_KEY` | `<VLLM_API_KEY>`, the same key as step 1 |
+
+   ```bash
+   docker compose up -d --build
+   ```
+3. **Initial admin account** (one time, prompts for username and password):
+   ```bash
+   docker compose exec app create-admin
+   ```
+4. **Pantry directory**:
+   ```bash
+   docker compose exec app import-pantries
+   ```
+5. **Run the workflow** at `http://<APP_PUBLIC_IP>`: the admin creates a
+   regular account under **Manage accounts**; that user searches, writes a
+   referral sheet, and finds it later under **My sheets**.
+6. **Shut down**: stop both instances between sessions; terminate them and
+   delete the security groups and key pair when done (DEPLOY.md, Part 7).
 
 ## Deployment checks and measurement
 
-_Coming after deployment._
+_To be filled in from the deployed system (DEPLOY.md, Parts 4–6)._
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Admin creates a regular account | |
+| 2 | Regular user signs in from a separate browser session | |
+| 3 | Regular user generates and saves a sheet | |
+| 4 | After logout, new input requires login (`POST /sheets` → 401) | |
+| 5 | Application restarted (`docker compose restart app`) | |
+| 6 | Regular user signs in again and retrieves the saved sheet | |
+| 7 | Regular user's account creation is denied (403) and no account is created | |
+| 8 | Admin deletes the regular user | |
+| 9 | Deleted user's existing session and fresh login both fail | |
+| 10 | Database and vLLM unreachable from the internet | |
+
+**Request trace:** _app log line and matching vLLM log line._
+
+**Measurement:** _output of `docker compose exec app latency-report`, with the
+model name and what was measured._
+
+**Design decision with evidence:** _to be written from the measurements._
 
 ## AI use
 
