@@ -64,12 +64,34 @@ uv sync
 cp .env.example .env          # then edit the values
 uv run init-db                # creates tables
 uv run create-admin           # one-time: prompts for the admin username and password
+uv run import-pantries        # downloads the current pantry directory
 uv run serve                  # http://localhost:8000
 uv run pytest                 # tests
 ```
 
 Without `DATABASE_URL` set, the app uses a local SQLite file so you can try it
 without Postgres. The deployed system uses PostgreSQL.
+
+Writing a referral sheet needs a running vLLM server at `VLLM_BASE_URL`.
+Searching works without one. To try the app without internet access, load the
+made-up test directory instead: `uv run import-pantries --file tests/data/sample_get_help.json`.
+
+## Pantry data
+
+The directory comes from the data behind the
+[Capital Area Food Bank's Get Help map](https://www.capitalareafoodbank.org/find-food-assistance/),
+which the food bank publishes as a public ArcGIS feature layer. It lists each
+partner pantry's address, phone, and, for each weekday, its distribution hours,
+frequency (such as "2nd and 4th of the Month"), and requirements.
+`uv run import-pantries` downloads it and replaces the directory in one
+transaction. The data is pulled at deploy time rather than stored in this
+repository, and every page shows when it was pulled. Hours change, so sheets
+tell the client to call ahead.
+
+The search itself (area, distance, day, time, next dates) is done in code
+against the database. The model only writes the matching facts up in plain
+language, and the app checks its phone numbers and times against the
+directory before the sheet is shown.
 
 ## Deployment
 
