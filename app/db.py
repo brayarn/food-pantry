@@ -96,6 +96,33 @@ pantry_hours = Table(
     Column("service_model", String(255)),
 )
 
+# A saved referral sheet. It keeps a copy of the facts it was written from, so
+# it still reads correctly after the directory is refreshed.
+referral_sheets = Table(
+    "referral_sheets",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column(
+        "user_id",
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("created_at", DateTime, nullable=False),
+    Column("area", String(60), nullable=False),
+    Column("weekday", Integer, nullable=False),
+    Column("start_min", Integer, nullable=False),
+    Column("end_min", Integer, nullable=False),
+    Column("facts_json", Text, nullable=False),
+    Column("model_text", Text, nullable=False),
+    Column("model_name", String(200), nullable=False),
+    Column("check_problems_json", Text, nullable=False),
+    Column("latency_ms", Integer, nullable=False),
+    Column("completion_tokens", Integer),
+    Column("directory_pulled_at", DateTime),
+)
+
 # When the directory was last pulled, so every page can show its age.
 directory_imports = Table(
     "directory_imports",

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}My sheets · Pantry Referral Guide{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>My referral sheets</h1>
+  {% if sheets %}
+  <table>
+    <thead><tr><th>Saved (UTC)</th><th>Area</th><th>Pickup</th><th>Pantries</th><th>Check</th></tr></thead>
+    <tbody>
+      {% for s in sheets %}
+      <tr>
+        <td><a href="/sheets/{{ s.id }}">{{ s.created_at.strftime("%Y-%m-%d %H:%M") }}</a></td>
+        <td>{{ s.area }}</td>
+        <td>{{ s.window }}</td>
+        <td>{{ s.matches | length }}</td>
+        <td>{% if s.problems %}{{ s.problems | length }} to review{% else %}OK{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No saved sheets yet. <a href="/">Search for pantries</a> to write one.</p>
+  {% endif %}
+</div>
+{% endblock %}

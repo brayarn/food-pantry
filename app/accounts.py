@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
-from app.db import sessions, users, utcnow
+from app.db import referral_sheets, sessions, users, utcnow
 from app.security import (
     DUMMY_PASSWORD_HASH,
     hash_password,
@@ -85,8 +85,9 @@ def list_users(conn: Connection) -> list[User]:
 
 def delete_user(conn: Connection, user_id: int) -> bool:
     """Delete a user and every session they hold. Returns False if not found."""
-    # Delete sessions explicitly too, in case the database skips the cascade.
+    # Delete dependents explicitly too, in case the database skips the cascade.
     conn.execute(delete(sessions).where(sessions.c.user_id == user_id))
+    conn.execute(delete(referral_sheets).where(referral_sheets.c.user_id == user_id))
     result = conn.execute(delete(users).where(users.c.id == user_id))
     return result.rowcount > 0
 

@@ -8,6 +8,17 @@
   <p class="muted">No listed pantry is in {{ result.area }}, so the app cannot tell what is nearby. Try a neighboring ZIP code or the city name.</p>
   {% endif %}
   <p><a href="/">Change the search</a></p>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if result.matches %}
+  <form method="post" action="/sheets">
+    <input type="hidden" name="area" value="{{ form.area }}">
+    <input type="hidden" name="day" value="{{ form.day }}">
+    <input type="hidden" name="start" value="{{ form.start }}">
+    <input type="hidden" name="end" value="{{ form.end }}">
+    <button type="submit">Write a referral sheet</button>
+    <p class="muted small">The model writes a short note from the pantries below. It can take up to a minute.</p>
+  </form>
+  {% endif %}
 </div>
 
 {% for m in result.matches %}
@@ -23,6 +34,5 @@
 </div>
 {% endfor %}
 
-{% block after_results %}{% endblock %}
 {% include "_directory_note.html" %}
 {% endblock %}

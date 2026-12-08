@@ -1,5 +1,6 @@
 """FastAPI application factory and the `uv run serve` entry point."""
 
+import logging
 import os
 
 from fastapi import FastAPI, Request, status
@@ -8,7 +9,12 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from app.config import Settings, get_settings
 from app.db import make_engine
 from app.deps import SESSION_COOKIE, NotAuthenticated
+from app.llm import VLLMWriter
 from app.routes import admin, auth, referrals
+
+
+# Log at INFO so each model call's latency shows in `docker compose logs app`.
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -16,6 +22,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Pantry Referral Guide")
     app.state.settings = settings
     app.state.engine = make_engine(settings.database_url)
+    app.state.writer = VLLMWriter(
+        base_url=settings.vllm_base_url,
+        api_key=settings.vllm_api_key,
+        model=settings.vllm_model,
+        timeout=settings.vllm_timeout_seconds,
+        max_tokens=settings.vllm_max_tokens,
+    )
 
     @app.exception_handler(NotAuthenticated)
     def not_authenticated(request: Request, _exc: NotAuthenticated):

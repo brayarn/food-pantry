@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Referral sheet · {{ sheet.area }}{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Food pantry referral</h1>
+  <p class="muted">For pickup {{ sheet.window }}, near {{ sheet.area }}.</p>
+  {% if sheet.problems %}
+  <div class="warning no-print" role="alert">
+    <strong>Check before sharing.</strong> The model's note does not fully match the directory:
+    <ul>{% for p in sheet.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+    Use the pantry details below, which come straight from the directory.
+  </div>
+  {% endif %}
+  <p class="sheet-text">{{ sheet.model_text }}</p>
+</div>
+
+<div class="card">
+  <h2>Pantry details</h2>
+  {% for m in sheet.matches %}
+  <h3>{{ m.name }}</h3>
+  <p>{{ m.full_address }}<br>{% if m.phone %}Phone: {{ m.phone }}{% else %}No phone listed{% endif %}</p>
+  {% include "_slots.html" %}
+  {% endfor %}
+  <p class="muted small">Source: {{ attribution }}{% if sheet.directory_pulled_at %}, pulled {{ sheet.directory_pulled_at.strftime("%Y-%m-%d") }}{% endif %}. Hours change: call ahead.</p>
+</div>
+
+<div class="no-print muted small">
+  <p>Saved {{ sheet.created_at.strftime("%Y-%m-%d %H:%M") }} UTC · model {{ sheet.model_name }} · {{ sheet.latency_ms }} ms{% if sheet.completion_tokens %} · {{ sheet.completion_tokens }} tokens{% endif %}</p>
+  <button type="button" onclick="window.print()">Print</button>
+  <form method="post" action="/sheets/{{ sheet.id }}/delete" style="display:inline">
+    <button class="danger" type="submit">Delete sheet</button>
+  </form>
+  <p><a href="/sheets">All my sheets</a> · <a href="/">New search</a></p>
+</div>
+{% endblock %}
