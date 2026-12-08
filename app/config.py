@@ -37,6 +37,12 @@ class Settings:
     search_radius_miles: float = 3.0
     # "Today" for working out a pantry's next dates.
     timezone: str = "America/New_York"
+    # The vLLM server's OpenAI-compatible API, on its private address.
+    vllm_base_url: str = "http://localhost:8000/v1"
+    vllm_api_key: str = ""
+    vllm_model: str = "HuggingFaceTB/SmolLM2-135M-Instruct"
+    vllm_timeout_seconds: float = 120.0
+    vllm_max_tokens: int = 250
 
 
 def get_settings() -> Settings:
@@ -49,4 +55,9 @@ def get_settings() -> Settings:
         cookie_secure=_bool(env("COOKIE_SECURE"), False),
         search_radius_miles=float(env("SEARCH_RADIUS_MILES", "3")),
         timezone=env("APP_TIMEZONE", "America/New_York"),
+        vllm_base_url=env("VLLM_BASE_URL", "http://localhost:8000/v1"),
+        vllm_api_key=env("VLLM_API_KEY", ""),
+        vllm_model=env("VLLM_MODEL", "HuggingFaceTB/SmolLM2-135M-Instruct"),
+        vllm_timeout_seconds=float(env("VLLM_TIMEOUT_SECONDS", "120")),
+        vllm_max_tokens=int(env("VLLM_MAX_TOKENS", "250")),
     )

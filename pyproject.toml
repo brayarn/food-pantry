@@ -10,6 +10,7 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "bcrypt>=4.2",
     "tzdata",  # time zone data for zoneinfo on slim Docker images
+    "openai>=1.40",  # client for vLLM's OpenAI-compatible API
 ]
 
 [project.scripts]

@@ -1,0 +1,142 @@
+"""Ask the private vLLM server to write a referral note, then check what it wrote.
+
+vLLM serves an OpenAI-compatible API, so the app uses the OpenAI client with
+`base_url` pointed at the model server's private address (Lecture 14). The
+prompt carries only the facts found in the database, and `check_output` flags
+any phone number or time in the reply that those facts do not contain.
+"""
+
+import logging
+import re
+import time
+from dataclasses import dataclass
+from datetime import date
+
+from app.search import Match, SearchResult, fmt_time
+
+log = logging.getLogger("app.llm")
+
+MAX_PANTRIES_IN_PROMPT = 3  # keeps the prompt short enough for a very small model
+
+SYSTEM_PROMPT = (
+    "You help food pantry volunteers. Write a short referral note for a client "
+    "using ONLY the facts given. Never invent pantry names, addresses, phone "
+    "numbers, dates, or times. Use plain, friendly sentences."
+)
+
+
+class ModelUnavailable(Exception):
+    """The model server could not be reached or returned an error."""
+
+
+@dataclass
+class Generation:
+    text: str
+    model: str
+    latency_ms: int
+    completion_tokens: int | None
+
+
+def describe(match: Match) -> str:
+    """One pantry as a single line of facts for the prompt."""
+    parts = [f"{match.name}, {match.full_address}."]
+    if match.phone:
+        parts.append(f"Phone {match.phone}.")
+    for slot in match.slots:
+        parts.append(f"Open {slot.when}.")
+        if slot.upcoming:
+            dates = [date.fromisoformat(d) for d in slot.upcoming]
+            parts.append(f"Next dates: {' and '.join(f'{d:%A}, {d:%B} {d.day}' for d in dates)}.")
+        if slot.appointment_only:
+            parts.append("Appointment required.")
+        if slot.requirements:
+            parts.append(f"Bring: {slot.requirements}.")
+        if slot.residents_only:
+            parts.append(f"Residents only: {slot.residents_only}.")
+    return " ".join(parts)
+
+
+def build_messages(result: SearchResult) -> list[dict]:
+    facts = "\n".join(
+        f"{i}. {describe(m)}"
+        for i, m in enumerate(result.matches[:MAX_PANTRIES_IN_PROMPT], start=1)
+    )
+    user = (
+        f"The client can pick up food on {result.window}, near {result.area}.\n\n"
+        f"Pantries open then, closest first:\n{facts}\n\n"
+        "Write 3 to 5 short sentences to the client: which pantry to try first and "
+        "when, whether they need an appointment, and what to bring."
+    )
+    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+
+
+class VLLMWriter:
+    def __init__(self, base_url: str, api_key: str, model: str, timeout: float, max_tokens: int):
+        from openai import OpenAI
+
+        self.model = model
+        self.max_tokens = max_tokens
+        # vLLM checks the key only if it was started with --api-key; the client
+        # still needs a non-empty value.
+        self.client = OpenAI(
+            base_url=base_url, api_key=api_key or "EMPTY", timeout=timeout, max_retries=0
+        )
+
+    def write(self, messages: list[dict]) -> Generation:
+        from openai import OpenAIError
+
+        started = time.perf_counter()
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                max_tokens=self.max_tokens,
+                temperature=0.2,
+            )
+        except OpenAIError as exc:
+            log.warning("vLLM request failed: %s", exc)
+            raise ModelUnavailable(str(exc)) from exc
+        latency_ms = round((time.perf_counter() - started) * 1000)
+        tokens = response.usage.completion_tokens if response.usage else None
+        log.info("vLLM reply in %d ms, %s completion tokens", latency_ms, tokens)
+        text = (response.choices[0].message.content or "").strip()
+        return Generation(text=text, model=response.model or self.model,
+                          latency_ms=latency_ms, completion_tokens=tokens)
+
+
+_PHONE_RE = re.compile(r"\(?\b(\d{3})\)?[\s.-]*(\d{3})[\s.-]*(\d{4})\b")
+_TIME_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\b\.?", re.IGNORECASE)
+
+
+def _digits(phone: str) -> str:
+    return re.sub(r"\D", "", phone)[-10:]
+
+
+def check_output(text: str, result: SearchResult) -> list[str]:
+    """Problems with the model's text, compared to the facts it was given."""
+    if not text.strip():
+        return ["The model returned no text."]
+    shown = result.matches[:MAX_PANTRIES_IN_PROMPT]
+    problems = []
+
+    known_phones = {_digits(m.phone) for m in shown if m.phone}
+    for m in _PHONE_RE.finditer(text):
+        if "".join(m.groups()) not in known_phones:
+            problems.append(f"Phone number {m.group(0).strip()} is not in the directory.")
+
+    known_times = {result.start_min, result.end_min}
+    for match in shown:
+        for slot in match.slots:
+            known_times.update({slot.start_min, slot.end_min})
+    for m in _TIME_RE.finditer(text):
+        hour, minute = int(m.group(1)), int(m.group(2) or 0)
+        if not (1 <= hour <= 12 and minute < 60):
+            continue
+        minutes = (hour % 12 + (12 if m.group(3).lower() == "p" else 0)) * 60 + minute
+        if minutes not in known_times:
+            problems.append(f"Time {fmt_time(minutes)} does not match any listed hours.")
+
+    lowered = text.lower()
+    if not any(m.name.lower() in lowered for m in shown):
+        problems.append("The note does not name any of the listed pantries.")
+    return problems
