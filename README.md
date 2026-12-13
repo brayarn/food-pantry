@@ -173,10 +173,10 @@ _To be filled in from the deployed system (DEPLOY.md, Parts 4–6)._
 
 | # | Check | Result |
 | --- | --- | --- |
-| 1 | Admin creates a regular account | |
-| 2 | Regular user signs in from a separate browser session | |
-| 3 | Regular user generates and saves a sheet | |
-| 4 | After logout, new input requires login (`POST /sheets` → 401) | |
+| 1 | Admin creates a regular account |Pass. Signed in as admin, created volunteer1 under Manage accounts; it appeared in the list with role user. |
+| 2 | Regular user signs in from a separate browser session | Pass. Signed in as volunteer1 in a private window(incognito) while the admin stayed signed in in the normal window.|
+| 3 | Regular user generates and saves a sheet | Pass. Searched 20782, Saturday 09:00–12:00: 4 pantries. Wrote a sheet in 10 s; saved as /sheets/3|
+| 4 | After logout, new input requires login (`POST /sheets` → 401) | Pass. After logout, search http://44.223.21.238/search?area=20782&day=5&start=09:00&end=12:00 redirected to login(http://44.223.21.238/login). Additionally, a curl curl -i -X POST http://44.223.21.238/sheets -d "area=20747&day=5&start=09:00&end=12:00" returned a 401l {"detail":"Sign in required"}% result.|
 | 5 | Application restarted (`docker compose restart app`) | |
 | 6 | Regular user signs in again and retrieves the saved sheet | |
 | 7 | Regular user's account creation is denied (403) and no account is created | |
