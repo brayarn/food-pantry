@@ -172,7 +172,6 @@ everything down. In short:
 6. **Shut down**: stop both instances between sessions; terminate them and
    delete the security groups and key pair when done (DEPLOY.md, Part 7).
 
-## Deployment checks and measurement
 
 ## Deployment checks and measurement
 
