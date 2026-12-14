@@ -224,12 +224,16 @@ def compare_main(argv: list[str] | None = None) -> None:
     print(comparison_table(runs, labels))
     names = labels or [r["model"] for r in runs]
     print("\nmax_tokens: " + ", ".join(f"{n}={r['max_tokens']}" for n, r in zip(names, runs)))
-    for i in range(args.examples):
-        first = runs[0]["records"][i]
+    # Pair examples by search, not position: a directory refresh can reorder cases.
+    for first in runs[0]["records"][: args.examples]:
+        key = (first["area"], first["day"])
         print(f"\n--- Example: {first['area']}, {first['day']} ---")
         for name, run in zip(names, runs):
-            rec = run["records"][i]
+            rec = next((r for r in run["records"] if (r["area"], r["day"]) == key), None)
             print(f"\n[{name}]")
+            if rec is None:
+                print("(this run did not include this search)")
+                continue
             print(rec.get("text") or rec.get("error"))
             if rec.get("problems"):
                 print("Flagged: " + "; ".join(rec["problems"]))
