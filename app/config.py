@@ -40,7 +40,7 @@ class Settings:
     # The vLLM server's OpenAI-compatible API, on its private address.
     vllm_base_url: str = "http://localhost:8000/v1"
     vllm_api_key: str = ""
-    vllm_model: str = "HuggingFaceTB/SmolLM2-135M-Instruct"
+    vllm_model: str = "Qwen/Qwen2.5-0.5B-Instruct"
     vllm_timeout_seconds: float = 120.0
     vllm_max_tokens: int = 250
 
@@ -57,7 +57,7 @@ def get_settings() -> Settings:
         timezone=env("APP_TIMEZONE", "America/New_York"),
         vllm_base_url=env("VLLM_BASE_URL", "http://localhost:8000/v1"),
         vllm_api_key=env("VLLM_API_KEY", ""),
-        vllm_model=env("VLLM_MODEL", "HuggingFaceTB/SmolLM2-135M-Instruct"),
+        vllm_model=env("VLLM_MODEL", "Qwen/Qwen2.5-0.5B-Instruct"),
         vllm_timeout_seconds=float(env("VLLM_TIMEOUT_SECONDS", "120")),
         vllm_max_tokens=int(env("VLLM_MAX_TOKENS", "250")),
     )

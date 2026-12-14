@@ -62,7 +62,7 @@ flowchart LR
             db[("PostgreSQL :5432<br/>internal Docker network")]
         end
         subgraph modelhost["EC2 pantry-model (m7i-flex.large) · sg: port 8000 from pantry-app only"]
-            vllm["vLLM :8000<br/>SmolLM2-135M-Instruct<br/>API key required"]
+            vllm["vLLM :8000<br/>Qwen2.5-0.5B-Instruct<br/>API key required"]
         end
     end
     user -- "HTTP :80" --> nginx

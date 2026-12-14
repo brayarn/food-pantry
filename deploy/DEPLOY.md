@@ -5,7 +5,7 @@ This guide sets up two EC2 instances:
 | Instance | Runs | Reachable from the internet |
 | --- | --- | --- |
 | `pantry-app` | nginx, the FastAPI app, PostgreSQL (Docker Compose) | Port 80 only (nginx) |
-| `pantry-model` (m7i-flex.large) | vLLM serving SmolLM2-135M-Instruct | No: port 8000 only from `pantry-app` |
+| `pantry-model` (m7i-flex.large) | vLLM serving Qwen2.5-0.5B-Instruct | No: port 8000 only from `pantry-app` |
 
 Placeholders look like `<THIS>`. Replace them with your own values, and never
 commit the real ones. Commands run in your laptop's terminal unless a step
@@ -119,7 +119,7 @@ minutes. Wait until the log shows `Application startup complete`, then press
 curl -s http://localhost:8000/v1/models -H "Authorization: Bearer $VLLM_API_KEY"
 ```
 
-You should see JSON containing `HuggingFaceTB/SmolLM2-135M-Instruct`. Without
+You should see JSON containing `Qwen/Qwen2.5-0.5B-Instruct`. Without
 the key, vLLM refuses the request:
 
 ```bash
@@ -317,35 +317,33 @@ level, `--csv /tmp/load.csv` to also save a CSV (copy it out with
 ## Part 5c. Compare two models
 
 vLLM serves one model at a time, so this runs the same 10 searches through
-SmolLM2-135M, then through Qwen2.5-0.5B, and compares the two runs. Allow about
-30 minutes. Nobody should use the app meanwhile: while Qwen is being served, the
-app (still set to SmolLM2) cannot write sheets.
+each model in turn and compares the runs. The README's comparison was made
+this way. Allow about 30 minutes, and keep the app idle: while vLLM serves a
+model other than the app's `VLLM_MODEL`, the app cannot write notes.
 
-1. **App instance**, with SmolLM2 still running:
+1. **App instance**, with the default model (Qwen) running:
    ```bash
-   docker compose exec app evaluate-model --out /tmp/smollm.json
-   docker compose cp app:/tmp/smollm.json ~/smollm.json      # keep a copy on the host
+   docker compose exec app evaluate-model --out /tmp/qwen.json
+   docker compose cp app:/tmp/qwen.json ~/qwen.json      # keep a copy on the host
    ```
-2. **Model instance**: get the latest script and start Qwen with the **same** key:
+2. **Model instance**: start the other model with the **same** key:
    ```bash
    cd ~/pantry-referral && git pull
    export VLLM_API_KEY="<VLLM_API_KEY>"
-   VLLM_MODEL=Qwen/Qwen2.5-0.5B-Instruct ./deploy/model/run-vllm.sh
+   VLLM_MODEL=HuggingFaceTB/SmolLM2-135M-Instruct ./deploy/model/run-vllm.sh
    docker logs -f vllm          # wait for "Application startup complete", then Ctrl+C
    ```
-3. **App instance**: run the same searches through Qwen and compare:
+3. **App instance**: run the same searches through it and compare:
    ```bash
-   docker compose exec app evaluate-model --model Qwen/Qwen2.5-0.5B-Instruct --out /tmp/qwen.json
-   docker compose cp app:/tmp/qwen.json ~/qwen.json
-   docker compose exec app compare-models /tmp/smollm.json /tmp/qwen.json --examples 2
+   docker compose exec app evaluate-model --model HuggingFaceTB/SmolLM2-135M-Instruct --out /tmp/smollm.json
+   docker compose cp app:/tmp/smollm.json ~/smollm.json
+   docker compose exec app compare-models /tmp/smollm.json /tmp/qwen.json \
+     --labels "SmolLM2,Qwen" --recheck --examples 2
    ```
-4. **Choose which model the app uses.**
-   - Keep Qwen: on the app instance, set `VLLM_MODEL=Qwen/Qwen2.5-0.5B-Instruct`
-     in `.env`, then `docker compose up -d`.
-   - Go back to SmolLM2: on the model instance, run `./deploy/model/run-vllm.sh`
-     with no `VLLM_MODEL`.
-
-   Either way, write a test sheet in the app afterwards to confirm it works.
+   `--recheck` judges every run with the current output check. Don't run
+   `import-pantries` between runs: it can change which searches are picked.
+4. **Model instance**: switch back with `./deploy/model/run-vllm.sh` (no
+   `VLLM_MODEL`), then write a test note in the app.
 
 ## Part 6. Show the database and model are private
 
