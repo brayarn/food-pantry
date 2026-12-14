@@ -12,19 +12,32 @@ import time
 from dataclasses import dataclass
 from datetime import date
 
-from app.search import WEEKDAYS, Match, SearchResult, fmt_time, is_weekly
+from app.search import WEEKDAYS, Match, SearchResult, Slot, fmt_time, is_weekly
 
 log = logging.getLogger("app.llm")
 
 MAX_PANTRIES_IN_PROMPT = 3  # keeps the prompt short enough for a very small model
 
 SYSTEM_PROMPT = (
-    "You write short referral notes that a food pantry volunteer reads to a "
-    "client or hands to them. Use ONLY the facts given. Never add distances, "
-    "items to bring, appointment rules, or schedules that are not in the facts, "
-    "and never invent names, addresses, phone numbers, dates, or times. Write "
-    "directly to the client in plain sentences. Do not write a letter: no "
-    "greeting, no sign-off, and no placeholders in square brackets."
+    "You write short referral notes for food pantry clients. Use only the facts "
+    "given. Write the note in the same style as the example: plain sentences to "
+    "the client, no greeting, no sign-off, and nothing that is not in the facts."
+)
+
+INSTRUCTION = "Write the referral note."
+
+# One worked example (prompt v3). Small models copy an example's format far
+# more reliably than they follow written rules: with rules alone, Qwen2.5-0.5B
+# wrote letters with [Client's Name] placeholders and invented dialogues. The
+# pantries here are made up; check_output flags a note that copies them.
+EXAMPLE_NAMES = ("Example Pantry", "Sample Food Closet")
+EXAMPLE_NOTE = (
+    "Go to Example Pantry at 100 Example Ave, Springfield. It is open from "
+    "9:00 AM to 11:00 AM on the first Saturday of the month, so the next dates "
+    "are Saturday, January 2 and Saturday, February 6. No appointment is "
+    "needed, but bring a photo ID. If you cannot wait until then, Sample Food "
+    "Closet at 200 Sample St is open every Saturday from 10:00 AM to 12:00 PM, "
+    "but you need an appointment: call (555) 010-0198."
 )
 
 
@@ -60,19 +73,41 @@ def describe(match: Match) -> str:
     return " ".join(parts)
 
 
+def _request(window: str, area: str, matches: list[Match]) -> str:
+    facts = "\n".join(f"{i}. {describe(m)}" for i, m in enumerate(matches, start=1))
+    return (
+        f"The client can pick up food on {window}, near {area}.\n\n"
+        f"Pantries open then, closest first:\n{facts}\n\n{INSTRUCTION}"
+    )
+
+
+def _example_request() -> str:
+    def slot(start, end, frequency, upcoming, appointment, requirements):
+        return Slot(weekday=5, start_min=start, end_min=end, frequency=frequency,
+                    appointment_only=appointment, residents_only=None,
+                    requirements=requirements, notes=None, food_format=None,
+                    service_model=None, upcoming=upcoming)
+
+    example = [
+        Match("EX-1", EXAMPLE_NAMES[0], "100 Example Ave", "Springfield", "MD", "20000",
+              "(555) 010-0199", 0.4,
+              [slot(540, 660, "1st of the Month", ["2027-01-02", "2027-02-06"], False, "Photo ID")]),
+        Match("EX-2", EXAMPLE_NAMES[1], "200 Sample St", "Springfield", "MD", "20000",
+              "(555) 010-0198", 1.1,
+              [slot(600, 720, "Every Week", ["2026-12-19", "2026-12-26"], True, None)]),
+    ]
+    return _request("Saturday 9:00 AM to 12:00 PM", "20000", example)
+
+
 def build_messages(result: SearchResult) -> list[dict]:
-    facts = "\n".join(
-        f"{i}. {describe(m)}"
-        for i, m in enumerate(result.matches[:MAX_PANTRIES_IN_PROMPT], start=1)
-    )
-    user = (
-        f"The client can pick up food on {result.window}, near {result.area}.\n\n"
-        f"Pantries open then, closest first:\n{facts}\n\n"
-        "Write 3 to 5 short sentences to the client. Name the first pantry exactly "
-        "as written above, say when to go using its next open dates, say whether an "
-        "appointment is needed, and say what to bring only if the facts list it."
-    )
-    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+    """System rules, one worked example, then the real request."""
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": _example_request()},
+        {"role": "assistant", "content": EXAMPLE_NOTE},
+        {"role": "user", "content": _request(
+            result.window, result.area, result.matches[:MAX_PANTRIES_IN_PROMPT])},
+    ]
 
 
 class VLLMWriter:
@@ -139,6 +174,12 @@ def _minutes(m: re.Match) -> int | None:
     return (hour % 12 + (12 if m.group(3).lower() == "p" else 0)) * 60 + minute
 
 
+def _names(name: str, lowered_text: str) -> bool:
+    """Whether the text names this pantry, with or without a leading "The"."""
+    name = name.lower()
+    return name.removeprefix("the ") in lowered_text
+
+
 def _digits(phone: str) -> str:
     return re.sub(r"\D", "", phone)[-10:]
 
@@ -147,6 +188,8 @@ def check_output(text: str, result: SearchResult) -> list[str]:
     """Problems with the model's text, compared to the facts it was given."""
     if not text.strip():
         return ["The model returned no text."]
+    # Curly apostrophes and markdown bold would hide "don't" and pantry names.
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("*", "")
     shown = result.matches[:MAX_PANTRIES_IN_PROMPT]
     problems = []
 
@@ -167,8 +210,11 @@ def check_output(text: str, result: SearchResult) -> list[str]:
             problems.append(f"Time {fmt_time(minutes)} does not match any listed hours.")
 
     lowered = text.lower()
-    if not any(m.name.lower() in lowered for m in shown):
+    if not any(_names(m.name, lowered) for m in shown):
         problems.append("The note does not name any of the listed pantries.")
+
+    if any(name.lower() in lowered for name in EXAMPLE_NAMES):
+        problems.append("Copies the worked example instead of the real pantries.")
 
     # Phrases that only appear in the prompt: the model copied it back.
     if any(phrase in lowered for phrase in _PROMPT_PHRASES):
@@ -182,12 +228,18 @@ def check_output(text: str, result: SearchResult) -> list[str]:
     for sentence in sentences:
         # Times in the same sentence pin the claim to a slot: "10:00 AM to
         # 1:00 PM every Wednesday" must match a weekly Wednesday 10-1 slot.
+        # A pantry named in the sentence pins it further: the claim must be
+        # true of that pantry, not just of some pantry on the list.
         times = {t for t in (_minutes(m) for m in _TIME_RE.finditer(sentence)) if t is not None}
+        named = [m for m in shown if _names(m.name, sentence.lower())]
+        candidates = [s for m in named for s in m.slots] if named else slots
         for m in _EVERY_DAY_RE.finditer(sentence):
             day_name = (m.group(1) or m.group(2)).capitalize()
             weekday = WEEKDAYS.index(day_name)
-            weekly = [s for s in slots if s.weekday == weekday and is_weekly(s.frequency)]
-            if times:
+            weekly = [s for s in candidates if s.weekday == weekday and is_weekly(s.frequency)]
+            if len(times) >= 2:  # "from 10:00 AM to 1:00 PM": both must be that slot's
+                weekly = [s for s in weekly if {s.start_min, s.end_min} <= times]
+            elif times:
                 weekly = [s for s in weekly if {s.start_min, s.end_min} & times]
             if not weekly:
                 problems.append(
@@ -203,4 +255,4 @@ def check_output(text: str, result: SearchResult) -> list[str]:
                     "Mentions an appointment, but none of the listed pantries requires one."
                 )
                 break
-    return problems
+    return list(dict.fromkeys(problems))  # each distinct problem once

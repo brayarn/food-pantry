@@ -48,7 +48,7 @@ def test_writing_a_sheet_saves_model_text_and_facts(app, writer):
     assert "1234 ms" in page.text
     assert "Check before sharing" not in page.text
     # The model only saw the matching pantries.
-    prompt = writer.calls[0][1]["content"]
+    prompt = writer.calls[0][-1]["content"]
     assert "Test Pantry Bravo" in prompt and "Test Pantry Delta" not in prompt
 
 
