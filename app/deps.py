@@ -14,6 +14,7 @@ from sqlalchemy.engine import Engine
 
 from app import accounts
 from app.accounts import User
+from app.search import NEEDS
 
 SESSION_COOKIE = "session_token"
 
@@ -27,6 +28,7 @@ def nice_date(value) -> str:
 
 
 templates.env.filters["nice_date"] = nice_date
+templates.env.globals["NEEDS"] = NEEDS
 
 
 class NotAuthenticated(Exception):

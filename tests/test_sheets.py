@@ -227,3 +227,18 @@ def test_a_full_model_turns_requests_away_with_a_clear_message(app, writer):
     assert "Test Pantry Alpha" in response.text  # search results still shown
     assert writer.calls == []
     assert count(app, sheet_drafts) == 0
+
+
+def test_client_needs_carry_through_to_the_note(app, writer):
+    client = signed_in(app)
+    response = client.post("/sheets", data={**QUERY, "need": "delivery"})
+    assert response.status_code == 303
+    prompt = writer.calls[0][-1]["content"]
+    assert "home delivery" in prompt and "Test Pantry Alpha" not in prompt
+    draft = client.get(response.headers["location"])
+    assert "Test Pantry Bravo" in draft.text
+
+
+def test_saved_sheets_remind_about_allergies(app, writer):
+    client = signed_in(app)
+    assert "Food allergies or special diets" in client.get(make_sheet(client)).text

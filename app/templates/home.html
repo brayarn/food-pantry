@@ -25,6 +25,13 @@
         <input id="end" name="end" type="time" required value="{{ form.end }}">
       </div>
     </div>
+    <fieldset class="needs">
+      <legend>Client needs <span class="muted">(optional)</span></legend>
+      {% for key, labels in needs_options.items() %}
+      <label class="inline"><input type="checkbox" name="need" value="{{ key }}" {% if key in form.needs %}checked{% endif %}> {{ labels[1] }}</label>
+      {% endfor %}
+      <p class="muted small">These use what the food bank lists for each pantry. Dietary and allergy needs are not listed, so ask the pantry directly.</p>
+    </fieldset>
     <button type="submit">Find pantries</button>
   </form>
 </div>

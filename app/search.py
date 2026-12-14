@@ -87,6 +87,43 @@ def upcoming_dates(frequency: str | None, weekday: int, today: date, count: int 
     return found
 
 
+# Client needs the directory can actually answer. Each reads one structured
+# field of a slot and says True (fits), False (does not), or None (the field is
+# blank, so the directory does not say). Dietary, cultural, and allergy needs
+# are left out on purpose: the data has no such fields (1 of 610 slots mentions
+# halal, none kosher), and a guess about allergens could hurt someone.
+NEEDS = {
+    "delivery": ("Home delivery", "Home delivery (client can't travel)"),
+    "walk_up": ("Walk-up", "Walk-up (client has no car)"),
+    "prepared": ("Prepared meals", "Prepared meals (no kitchen to cook in)"),
+    "no_appointment": ("No appointment", "No appointment needed"),
+}
+
+
+def _lists(text: str | None, phrase: str) -> bool | None:
+    if not text or text.strip().lower() in {"", "other"}:
+        return None
+    return phrase in text.lower()
+
+
+def slot_fits(need: str, slot: "Slot") -> bool | None:
+    if need == "delivery":
+        return _lists(slot.service_model, "home delivery")
+    if need == "walk_up":
+        return _lists(slot.service_model, "walk up")
+    if need == "prepared":
+        return _lists(slot.food_format, "prepared meals")
+    if need == "no_appointment":
+        return not slot.appointment_only
+    raise ValueError(f"unknown need: {need}")
+
+
+def clean_needs(values) -> tuple[str, ...]:
+    """Known needs from form or query values, in a fixed order, ignoring the rest."""
+    chosen = set(values or ())
+    return tuple(n for n in NEEDS if n in chosen)
+
+
 @dataclass
 class Slot:
     weekday: int
@@ -118,6 +155,8 @@ class Match:
     phone: str | None
     distance_miles: float | None
     slots: list[Slot]
+    # For a "may fit" pantry: the needs the directory leaves blank.
+    unknown_needs: list[str] = field(default_factory=list)
 
     @property
     def full_address(self) -> str:
@@ -153,6 +192,16 @@ class SearchResult:
     end_min: int
     center_found: bool
     matches: list[Match]
+    needs: tuple[str, ...] = ()
+    # Pantries open in the window whose directory entry leaves a needed field
+    # blank: they may fit, but the volunteer should call to check.
+    maybe: list[Match] = field(default_factory=list)
+    # Pantries open in the window that the directory says do not fit the needs.
+    excluded: int = 0
+
+    @property
+    def need_labels(self) -> list[str]:
+        return [NEEDS[n][1] for n in self.needs]
 
     @property
     def window(self) -> str:
@@ -198,6 +247,7 @@ def search(
     end_min: int,
     radius_miles: float,
     today: date,
+    needs: tuple[str, ...] = (),
 ) -> SearchResult:
     center = _center(conn, area)
     rows = conn.execute(
@@ -240,7 +290,37 @@ def search(
         by_ref.values(),
         key=lambda m: (m.distance_miles is None, m.distance_miles or 0, m.name),
     )
+    fits, maybe, excluded = _apply_needs(ordered, needs)
     return SearchResult(
         area=area, weekday=weekday, start_min=start_min, end_min=end_min,
-        center_found=center is not None, matches=ordered[:MAX_RESULTS],
+        center_found=center is not None, matches=fits[:MAX_RESULTS],
+        needs=needs, maybe=maybe[:MAX_RESULTS], excluded=excluded,
     )
+
+
+def _apply_needs(matches: list[Match], needs: tuple[str, ...]):
+    """Split pantries into those that fit every need, may fit, or do not.
+
+    A pantry fits if one of its open slots meets every need. It may fit if no
+    slot is ruled out but the directory leaves a needed field blank. Only the
+    slots that fit (or may fit) are kept, so the note describes those.
+    """
+    if not needs:
+        return matches, [], 0
+    fits, maybe, excluded = [], [], 0
+    for m in matches:
+        verdicts = [(s, [slot_fits(n, s) for n in needs]) for s in m.slots]
+        good = [s for s, v in verdicts if all(x is True for x in v)]
+        unsure = [s for s, v in verdicts if None in v and False not in v]
+        if good:
+            m.slots = good
+            fits.append(m)
+        elif unsure:
+            m.slots = unsure
+            m.unknown_needs = [
+                n for n in needs if all(slot_fits(n, s) is None for s in unsure)
+            ]
+            maybe.append(m)
+        else:
+            excluded += 1
+    return fits, maybe, excluded

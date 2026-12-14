@@ -29,6 +29,7 @@ def test_prompt_carries_only_directory_facts(result):
     assert "No appointment needed." in text  # Alpha
     assert "Test Pantry Charlie" not in text  # not a match
     assert "Example Pantry" not in text
+    assert "Pickup:" not in text and "client needs" not in text  # no needs chosen
 
 
 def test_prompt_is_capped(result):
@@ -117,3 +118,13 @@ def test_weekly_claims_must_hold_for_the_pantry_named(conn):
     # Delta's weekly hours given to Alpha: the hours exist, but not at Alpha.
     moved = check_output("Test Pantry Alpha is open every Saturday from 1:00 PM to 3:00 PM.", day)
     assert any("Says every Saturday" in p for p in moved)
+
+
+def test_chosen_needs_reach_the_prompt(conn):
+    load_sample(conn)
+    result = search(conn, "20747", 5, 9 * 60, 12 * 60, radius_miles=3.0,
+                    today=date(2026, 12, 8), needs=("delivery",))
+    text = build_messages(result)[-1]["content"]
+    assert "The client needs: home delivery (client can't travel)." in text
+    assert "Pickup: Drive thru, Home Delivery. Food: Prepared meals." in text
+    assert "Test Pantry Alpha" not in text

@@ -2,7 +2,15 @@ from datetime import date
 
 import pytest
 
-from app.search import SearchError, fmt_time, is_weekly, search, upcoming_dates, validate_query
+from app.search import (
+    SearchError,
+    clean_needs,
+    fmt_time,
+    is_weekly,
+    search,
+    upcoming_dates,
+    validate_query,
+)
 from tests.helpers import browser, load_sample, login
 
 TUESDAY = date(2026, 12, 8)
@@ -141,3 +149,58 @@ def test_search_page_links_directions(app):
     page = client.get("/search", params={"area": "20747", "day": "5", "start": "09:00", "end": "12:00"})
     assert "https://www.google.com/maps/dir/?api=1&amp;destination=100+Example+Ave" in page.text
     assert 'href="tel:+15550100101"' in page.text
+
+
+# In the test directory on Saturday: Alpha is walk-up groceries, no appointment;
+# Bravo is drive-thru or home delivery of prepared meals, appointment required;
+# Delta leaves pickup and food type blank.
+
+def with_needs(conn, *needs, start=9 * 60, end=12 * 60):
+    return search(conn, "20747", SATURDAY, start, end, radius_miles=3.0, today=TUESDAY, needs=needs)
+
+
+def names(matches):
+    return [m.name for m in matches]
+
+
+def test_needs_keep_only_pantries_that_fit(conn):
+    load_sample(conn)
+    delivery = with_needs(conn, "delivery")
+    assert names(delivery.matches) == ["Test Pantry Bravo"]
+    assert delivery.excluded == 1  # Alpha is walk-up only
+    assert names(with_needs(conn, "prepared").matches) == ["Test Pantry Bravo"]
+    assert names(with_needs(conn, "no_appointment").matches) == ["Test Pantry Alpha"]
+
+
+def test_every_chosen_need_must_fit(conn):
+    load_sample(conn)
+    both = with_needs(conn, "delivery", "no_appointment")
+    assert both.matches == [] and both.maybe == []
+    assert both.excluded == 2
+
+
+def test_blank_fields_mean_may_fit_not_no(conn):
+    load_sample(conn)
+    walk = with_needs(conn, "walk_up", end=15 * 60)
+    assert names(walk.matches) == ["Test Pantry Alpha"]
+    assert names(walk.maybe) == ["Test Pantry Delta"]
+    assert walk.maybe[0].unknown_needs == ["walk_up"]
+    assert walk.excluded == 1  # Bravo is drive-thru or delivery only
+
+
+def test_unknown_needs_are_ignored_and_order_is_fixed():
+    assert clean_needs(["prepared", "halal", "delivery"]) == ("delivery", "prepared")
+    assert clean_needs(None) == ()
+
+
+def test_search_page_filters_by_need(app):
+    with app.state.engine.begin() as conn:
+        load_sample(conn)
+    client = browser(app)
+    login(client, "alice", "alice password")
+    query = {"area": "20747", "day": "5", "start": "09:00", "end": "15:00"}
+    page = client.get("/search", params={**query, "need": "walk_up"})
+    assert "Client needs: <strong>Walk-up (client has no car)</strong>" in page.text
+    assert "Test Pantry Alpha" in page.text and "Test Pantry Bravo" not in page.text
+    assert "May fit: call to check" in page.text and "Walk-up: not listed" in page.text
+    assert '<input type="hidden" name="need" value="walk_up">' in page.text

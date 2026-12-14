@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.engine import Engine
 
@@ -14,7 +14,7 @@ from app.accounts import User
 from app.deps import current_user, get_engine, templates
 from app.limiter import ModelBusy
 from app.llm import ModelUnavailable, build_messages, check_output
-from app.search import WEEKDAYS, SearchError, search, validate_query
+from app.search import NEEDS, WEEKDAYS, SearchError, clean_needs, search, validate_query
 
 log = logging.getLogger("app.referrals")
 
@@ -29,7 +29,7 @@ def _home(request: Request, engine: Engine, user: User, *, form=None, error=None
     with engine.connect() as conn:
         latest = directory.latest_import(conn)
     today = today_for(request)
-    form = form or {"area": "", "day": str(today.weekday()), "start": "09:00", "end": "12:00"}
+    form = form or {"area": "", "day": str(today.weekday()), "start": "09:00", "end": "12:00", "needs": ()}
     return templates.TemplateResponse(
         request,
         "home.html",
@@ -38,6 +38,7 @@ def _home(request: Request, engine: Engine, user: User, *, form=None, error=None
             "latest": latest,
             "attribution": directory.ATTRIBUTION,
             "weekdays": WEEKDAYS,
+            "needs_options": NEEDS,
             "form": form,
             "error": error,
         },
@@ -61,10 +62,11 @@ def search_page(
     day: str = "",
     start: str = "",
     end: str = "",
+    need: Annotated[list[str], Query()] = [],
     user: User = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ):
-    form = {"area": area, "day": day, "start": start, "end": end}
+    form = {"area": area, "day": day, "start": start, "end": end, "needs": clean_needs(need)}
     try:
         result, latest = _run_search(request, engine, form)
     except SearchError as exc:
@@ -81,6 +83,7 @@ def _run_search(request: Request, engine: Engine, form: dict):
         result = search(
             conn, area, weekday, start_min, end_min,
             settings.search_radius_miles, today_for(request),
+            needs=form.get("needs", ()),
         )
         latest = directory.latest_import(conn)
     return result, latest
@@ -97,6 +100,7 @@ def _results(request, user, result, latest, form, *, error=None, status_code=200
             "latest": latest,
             "attribution": directory.ATTRIBUTION,
             "radius": request.app.state.settings.search_radius_miles,
+            "needs_options": NEEDS,
             "error": error,
         },
         status_code=status_code,
@@ -110,11 +114,12 @@ def create_sheet(
     day: Annotated[str, Form()],
     start: Annotated[str, Form()],
     end: Annotated[str, Form()],
+    need: Annotated[list[str], Form()] = [],
     user: User = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ):
     """Search again on the server, ask the model for a note, and open it for review."""
-    form = {"area": area, "day": day, "start": start, "end": end}
+    form = {"area": area, "day": day, "start": start, "end": end, "needs": clean_needs(need)}
     try:
         result, latest = _run_search(request, engine, form)
     except SearchError as exc:

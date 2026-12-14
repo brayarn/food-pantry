@@ -4,6 +4,7 @@
 <div class="card">
   <h1>Pantries near {{ result.area }}</h1>
   <p>Open {{ result.window }}{% if result.center_found %}, within {{ radius }} miles{% endif %}. Closest first.</p>
+  {% if result.needs %}<p>Client needs: <strong>{{ result.need_labels | join(", ") }}</strong>.{% if result.excluded %} {% if result.excluded == 1 %}1 other pantry open then does not offer this.{% else %}{{ result.excluded }} other pantries open then do not offer this.{% endif %}{% endif %}</p>{% endif %}
   {% if not result.center_found %}
   <p class="muted">No listed pantry is in {{ result.area }}, so the app cannot tell what is nearby. Try a neighboring ZIP code or the city name.</p>
   {% endif %}
@@ -15,6 +16,7 @@
     <input type="hidden" name="day" value="{{ form.day }}">
     <input type="hidden" name="start" value="{{ form.start }}">
     <input type="hidden" name="end" value="{{ form.end }}">
+    {% for key in result.needs %}<input type="hidden" name="need" value="{{ key }}">{% endfor %}
     <button type="submit">Write a referral sheet</button>
     <p class="muted small">The model drafts a short note from the pantries below, which can take up to a minute. You review and edit it before it is saved.</p>
   </form>
@@ -24,14 +26,32 @@
 {% for m in result.matches %}
 <div class="card">
   <h2>{{ m.name }}</h2>
+  {% if result.needs %}<p class="tags">{% for key in result.needs %}<span class="tag">{{ NEEDS[key][0] }}</span>{% endfor %}</p>{% endif %}
   {% include "_contact.html" %}
   {% include "_slots.html" %}
 </div>
 {% else %}
 <div class="card">
+  {% if result.needs %}
+  <p>No pantry open in that window is listed as offering what the client needs.{% if result.maybe %} Some below may, but the directory does not say.{% else %} Try removing a need, a wider window, or another day.{% endif %}</p>
+  {% else %}
   <p>No pantries in the directory match that area and window. Try a wider window or another day.</p>
+  {% endif %}
 </div>
 {% endfor %}
+
+{% if result.maybe %}
+<h2 class="section">May fit: call to check</h2>
+<p class="muted">These pantries are open in the window, but the directory leaves out whether they offer what the client needs.</p>
+{% for m in result.maybe %}
+<div class="card">
+  <h2>{{ m.name }}</h2>
+  <p class="tags">{% for key in result.needs %}{% if key in m.unknown_needs %}<span class="tag unknown">{{ NEEDS[key][0] }}: not listed</span>{% else %}<span class="tag">{{ NEEDS[key][0] }}</span>{% endif %}{% endfor %}</p>
+  {% include "_contact.html" %}
+  {% include "_slots.html" %}
+</div>
+{% endfor %}
+{% endif %}
 
 {% include "_directory_note.html" %}
 {% endblock %}

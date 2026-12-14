@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from datetime import date
 
-from app.search import WEEKDAYS, Match, SearchResult, Slot, fmt_time, is_weekly
+from app.search import NEEDS, WEEKDAYS, Match, SearchResult, Slot, fmt_time, is_weekly
 
 log = logging.getLogger("app.llm")
 
@@ -55,8 +55,13 @@ class Generation:
     finish_reason: str | None = None
 
 
-def describe(match: Match) -> str:
-    """One pantry as a single line of facts for the prompt."""
+def describe(match: Match, needs: tuple[str, ...] = ()) -> str:
+    """One pantry as a single line of facts for the prompt.
+
+    How food is handed out and what kind it is are added only when the
+    volunteer chose client needs, so prompts without needs stay exactly as
+    measured in the model comparison.
+    """
     parts = [f"{match.name}, {match.full_address}."]
     if match.phone:
         parts.append(f"Phone {match.phone}.")
@@ -70,13 +75,18 @@ def describe(match: Match) -> str:
             parts.append(f"Bring: {slot.requirements}.")
         if slot.residents_only:
             parts.append(f"Residents only: {slot.residents_only}.")
+        if needs and slot.service_model:
+            parts.append(f"Pickup: {slot.service_model}.")
+        if needs and slot.food_format:
+            parts.append(f"Food: {slot.food_format}.")
     return " ".join(parts)
 
 
-def _request(window: str, area: str, matches: list[Match]) -> str:
-    facts = "\n".join(f"{i}. {describe(m)}" for i, m in enumerate(matches, start=1))
+def _request(window: str, area: str, matches: list[Match], needs: tuple[str, ...] = ()) -> str:
+    facts = "\n".join(f"{i}. {describe(m, needs)}" for i, m in enumerate(matches, start=1))
+    needed = f" The client needs: {', '.join(NEEDS[n][1] for n in needs).lower()}." if needs else ""
     return (
-        f"The client can pick up food on {window}, near {area}.\n\n"
+        f"The client can pick up food on {window}, near {area}.{needed}\n\n"
         f"Pantries open then, closest first:\n{facts}\n\n{INSTRUCTION}"
     )
 
@@ -106,7 +116,7 @@ def build_messages(result: SearchResult) -> list[dict]:
         {"role": "user", "content": _example_request()},
         {"role": "assistant", "content": EXAMPLE_NOTE},
         {"role": "user", "content": _request(
-            result.window, result.area, result.matches[:MAX_PANTRIES_IN_PROMPT])},
+            result.window, result.area, result.matches[:MAX_PANTRIES_IN_PROMPT], result.needs)},
     ]
 
 
