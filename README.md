@@ -311,11 +311,32 @@ and 20 requests each extra request added about 2.1 s to the median wait. If
 that trend continued (an extrapolation, not measured), somewhere around 40
 simultaneous requests the slowest replies would pass the app's 120-second
 limit for the model, and those volunteers would see "The model server is not
-responding." The ways out, cheapest first: queue requests in the app instead
-of sending them all at once; run more model instances behind a load balancer
-(each m7i-flex.large handled about 15 notes per minute at 20 simultaneous
-requests); or move to a GPU instance.
+responding." 
+**The app now caps the load instead of letting it reach that point.** At most
+`VLLM_MAX_CONCURRENT` (20) notes are written at once, the level the load test
+showed vLLM handles; further requests wait up to `VLLM_QUEUE_WAIT_SECONDS`
+(60 s) for a slot, then get "The model is busy, try again in a minute" with
+the search results still on screen. 60 s of waiting plus the slowest 20-request
+reply stays under nginx's 180 s timeout. The same load test sent 30 requests at
+once through the limit:
 
+| Simultaneous requests | Succeeded | Turned away (busy) | Median latency (s) | p90 latency (s) | Slowest (s) | Server tokens/s | Sheets per minute |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30 | 20/30 | 10 | 72.1 | 75.2 | 86.3 | 35.9 | 13.9 |
+
+All 20 admitted requests succeeded at about the speed of the earlier
+20-request test (median 72.1 s vs 67.9 s), and the other 10 were told the
+model was busy after exactly 60 s; none failed or timed out. Because all 30
+arrived at the same instant, no slot freed up within the 60 s wait. When
+volunteers' requests arrive spread out, a waiting request takes the next slot
+that frees up, which is what the wait is for. A shorter wait would answer a
+burst faster but turn more people away in normal use.
+
+Beyond one model instance, the next steps are more model instances behind a
+load balancer (each m7i-flex.large handled about 15 notes per minute at 20
+simultaneous requests) or a GPU instance. The limit is per app process; with
+more than one app process, it would need a shared counter, for example in
+PostgreSQL.
 **Choosing Qwen cost throughput, and it was worth it.** At 20 simultaneous
 requests SmolLM2 produced 28.7 sheets per minute against Qwen's 15.5, and
 needed far less memory (Qwen's weights alone take 2.99 GiB as float32).
@@ -346,6 +367,7 @@ database, never from the model.
 | The importer listed some slots twice | A prompt showed the same Thursday 9-3 slot twice, one copy without a frequency | Merge repeated slots, keeping the copy with a frequency |
 | The output check missed or misjudged claims | "don't" with a curly apostrophe counted as an appointment claim; a pantry's hours given to another pantry passed | Normalize apostrophes and markdown, tie claims to the pantry named in the sentence |
 | Flagged notes were saved anyway | 6 of 10 prompt v3 sheets flagged | Review-before-save |
+| Past about 40 simultaneous requests, replies would time out (extrapolated) | Each extra request slowed every reply by about 2 s in the load test | Request limit: 20 at once, wait up to 60 s, then a clear "busy" message; 30 at once gave 20 served, 10 turned away, 0 failed |
 
 ### Limitations
 
