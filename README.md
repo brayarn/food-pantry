@@ -4,7 +4,7 @@ A cloud web app that helps food pantry volunteers turn a dated pantry directory
 into a plain-language referral sheet for a client, using a small open-weight
 model served privately through vLLM on AWS.
 
-Final project for CSC/DA/AI 410/510, Fall 2026.
+Final project for CSC 510, Fall 2026.
 
 ## Proposal
 
@@ -174,33 +174,72 @@ everything down. In short:
 
 ## Deployment checks and measurement
 
-_To be filled in from the deployed system (DEPLOY.md, Parts 4–6)._
+## Deployment checks and measurement
+
+### Deployment checks
+
+Run on the deployed system following [deploy/DEPLOY.md](deploy/DEPLOY.md),
+Part 4, with two browser sessions: the admin in a normal window and the
+regular user `volunteer1` in a private window. Check 3 was repeated on
+2026-12-14 after review-before-save was added.
 
 | # | Check | Result |
 | --- | --- | --- |
-| 1 | Admin creates a regular account |Pass. Signed in as admin, created volunteer1 under Manage accounts; it appeared in the list with role user. |
-| 2 | Regular user signs in from a separate browser session | Pass. Signed in as volunteer1 in a private window(incognito) while the admin stayed signed in in the normal window.|
-| 3 | Regular user generates and saves a sheet | Pass. Searched 20782, Saturday 09:00–12:00: 4 pantries. Wrote a sheet in 10 s; saved as /sheets/3|
-| 4 | After logout, new input requires login (`POST /sheets` → 401) | Pass. After logout, search http://44.223.21.238/search?area=20782&day=5&start=09:00&end=12:00 redirected to login(http://44.223.21.238/login). Additionally, a curl curl -i -X POST http://44.223.21.238/sheets -d "area=20747&day=5&start=09:00&end=12:00" returned a 401l {"detail":"Sign in required"}% result.|
-| 5 | Application restarted (`docker compose restart app`) | Pass. Ran `docker compose restart app`; `docker compose ps` showed the app running.  |
-| 6 | Regular user signs in again and retrieves the saved sheet |Pass. Signed in as `volunteer1`. My sheets listed the sheet from check 3 with the same text.|
-| 7 | Regular user's account creation is denied (403) and no account is created | Pass. Account creation is denied.|
-| 8 | Admin deletes the regular user | Pass. Deleted user `volunteer1` from manage accounts.|
-| 9 | Deleted user's existing session and fresh login both fail | Pass. Refreshing `.../sheets/3` in the user's window redirected to `/login`; signing in with the old password showed "Invalid username or password."|
-| 10 | Database and vLLM unreachable from the internet | Pass. Pass. Both curl 23.20.163.39:5000 and curl 44.223.21.238:5432 requests timed out. Docker compose ps only shows nginx only publishing a port 80.|
+| 1 | Admin creates a regular account | Pass. The admin created `volunteer1` under Manage accounts; it was listed with role `user`. |
+| 2 | Regular user signs in from a separate browser session | Pass. `volunteer1` signed in from a private window while the admin stayed signed in. |
+| 3 | Regular user generates and saves a result | Pass. Search for 20747, Saturday 9:00 AM to 12:00 PM; the model's note opened as a draft, was reviewed, and saved under My sheets. |
+| 4 | After logout, new input requires login | Pass. After Log out, the search page redirected to `/login`, and `curl -X POST /sheets` returned `401 {"detail":"Sign in required"}`. |
+| 5 | Application restarted | Pass. `docker compose restart app`; the app came back up. |
+| 6 | Regular user signs in again and retrieves the saved result | Pass. After signing in again, the sheet from check 3 was listed under My sheets and opened with the same text. |
+| 7 | Regular user cannot create accounts | Pass. As `volunteer1`, `/admin/users` returned `403 {"detail":"Admins only"}`, a direct `POST /admin/users` with that user's session cookie returned `403`, and no new account appeared in the admin's list. |
+| 8 | Admin deletes the regular user | Pass. The admin deleted `volunteer1`. |
+| 9 | Deleted user's existing session and fresh login both fail | Pass. Refreshing the sheet in the user's window redirected to `/login`; signing in with the old password showed "Invalid username or password." |
+| 10 | Database and vLLM unreachable from the internet | Pass. From outside AWS, port 8000 on the model instance and port 5432 on the app instance did not answer; `docker compose ps` showed only nginx publishing a port (80). |
 
+### Request trace
 
-**Request trace:** _app log line and matching vLLM log line._
+One "Write a referral sheet" request on 2026-12-14, followed through both
+instances. The app logged the reply (log times are UTC, so 11:28 AM Eastern):
 
-**Measurement:** _output of `docker compose exec app latency-report`, with the
-model name and what was measured._
+```
+app-1  | 2026-12-14 16:28:38,070 INFO app.llm: vLLM reply in 34287 ms, 160 completion tokens, finish_reason=stop
+```
 
-**Load test** (`docker compose exec app load-test`, run 2026-12-14 from the app
-instance). Each level sends that many copies of the real prompt for
-20747, Saturday 9:00 AM to 12:00 PM (5 pantries) to vLLM at the same moment.
-Model: HuggingFaceTB/SmolLM2-135M-Instruct, float32, on an m7i-flex.large
-(2 vCPUs, 8 GB, no GPU); max_tokens = 250. Latency is measured in the app from
-sending the request to receiving the full reply. One round per level.
+vLLM, on the model instance, logged the request arriving:
+
+```
+INFO:     172.31.28.207:39614 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+```
+
+`172.31.28.207` is the app instance's private IP (`hostname -I` on the app
+instance), so the request travelled from the app container to vLLM over the
+VPC's private network, carrying the API key, and vLLM answered `200 OK`.
+
+**Measurement.** Model: `Qwen/Qwen2.5-0.5B-Instruct`, float32, served by vLLM
+0.35 (CPU image) on an m7i-flex.large (2 vCPUs, 8 GB, no GPU). The app measures
+latency from sending the chat request to receiving the full reply, so it
+excludes the database search and page rendering. This request took **34.3 s**
+for 160 tokens, about **4.7 tokens per second**, and the model stopped on its
+own (`finish_reason=stop`) before the 250-token limit. Over 10 fixed searches
+(the comparison below), the median was 33.2 s.
+
+### Load test: many requests at once
+
+`docker compose exec app load-test`, run from the app instance on 2026-12-14
+for each model. Each level sends that many copies of the real prompt for
+20747, Saturday 9:00 AM to 12:00 PM (5 pantries) to vLLM at the same moment;
+max_tokens = 250; one round per level.
+
+**Qwen2.5-0.5B-Instruct** (the deployed model, 1 GB KV cache):
+
+| Simultaneous requests | Succeeded | Median latency (s) | p90 latency (s) | Slowest (s) | Server tokens/s | Sheets per minute |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1/1 | 32.6 | 32.6 | 32.6 | 4.9 | 1.8 |
+| 5 | 5/5 | 37.7 | 52.8 | 52.8 | 15.7 | 5.7 |
+| 10 | 10/10 | 46.5 | 48.5 | 48.5 | 31.1 | 12.4 |
+| 20 | 20/20 | 67.9 | 70.9 | 77.6 | 40.7 | 15.5 |
+
+**SmolLM2-135M-Instruct** (Lecture 12's model, 2 GB KV cache), for comparison:
 
 | Simultaneous requests | Succeeded | Median latency (s) | p90 latency (s) | Slowest (s) | Server tokens/s | Sheets per minute |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -209,29 +248,116 @@ sending the request to receiving the full reply. One round per level.
 | 10 | 10/10 | 28.1 | 28.1 | 28.1 | 85.9 | 21.4 |
 | 20 | 20/20 | 41.8 | 41.8 | 41.8 | 117.0 | 28.7 |
 
-**Design decision with evidence:** _to be written from the measurements._
+Every SmolLM2 reply ran to the 250-token limit (tokens/s × seconds = 250 per
+request at every level), so all requests in a level finished together. Qwen's
+replies stop when the note is done, so their lengths, and finishing times,
+vary.
+
+### Model comparison
+
+`evaluate-model` sent the same 10 real searches (the ZIP code and weekday
+pairs with the most distribution slots) through each model, one at a time,
+and `compare-models --recheck` judged every run with the same output check.
+"Qwen prompt v1–v3" are three versions of the prompt; the app uses v3. Prompt
+v3 was evaluated after a directory refresh reordered the searches; 9 of its
+10 searches are the same as the other runs (it has 20010 Wednesday instead of
+20010 Tuesday).
+
+| | SmolLM2 | Qwen prompt v1 | Qwen prompt v2 | Qwen prompt v3 |
+| --- | ---: | ---: | ---: | ---: |
+| Cases completed | 10/10 | 10/10 | 10/10 | 10/10 |
+| Median time per sheet (s) | 17.9 | 40.8 | 52.8 | 33.2 |
+| Median tokens per sheet | 250 | 188 | 244 | 152 |
+| Median words per sheet | 110 | 128 | 130 | 85 |
+| Cut off by max_tokens | 10/10 (100%) | 3/10 (30%) | 3/10 (30%) | 1/10 (10%) |
+| Flagged by the output check | 8/10 (80%) | 6/10 (60%) | 5/10 (50%) | 6/10 (60%) |
+| ... phone number not in directory | 1/10 (10%) | 0/10 (0%) | 0/10 (0%) | 0/10 (0%) |
+| ... time not in listed hours | 0/10 (0%) | 0/10 (0%) | 0/10 (0%) | 0/10 (0%) |
+| ... names none of the pantries | 2/10 (20%) | 1/10 (10%) | 0/10 (0%) | 0/10 (0%) |
+| ... repeats the prompt instead of a note | 8/10 (80%) | 0/10 (0%) | 0/10 (0%) | 0/10 (0%) |
+| ... copies the worked example | 0/10 (0%) | 0/10 (0%) | 0/10 (0%) | 0/10 (0%) |
+| ... leaves a [placeholder] | 0/10 (0%) | 5/10 (50%) | 1/10 (10%) | 1/10 (10%) |
+| ... claims a weekly schedule that isn't | 0/10 (0%) | 4/10 (40%) | 4/10 (40%) | 2/10 (20%) |
+| ... claims an appointment that isn't required | 0/10 (0%) | 2/10 (20%) | 0/10 (0%) | 4/10 (40%) |
+
+What the sheets themselves showed:
+
+- **SmolLM2** does not write a note. It copies the prompt's fact list back
+  until the token limit cuts it off. It is fast because it never does the task.
+- **Qwen, prompt v1** (rules only) writes a friendly letter with
+  `[Client's Name]` placeholders and invented details ("just a block away",
+  "bring toiletries"), and says "every Wednesday" for a pantry open on the 2nd
+  and 4th Wednesdays.
+- **Qwen, prompt v2** (longer, stricter rules) was slower and worse: it
+  answered "Sure! Here's how I would phrase those notes:" and wrote invented
+  client-volunteer dialogues. Its 50% flagged rate understates this, because
+  no rule checks for a dialogue.
+- **Qwen, prompt v3** (one worked example before the request) writes short,
+  direct notes in the right format and is the fastest Qwen version. But it
+  copies the example's content as well as its format: "you need an
+  appointment" and "bring your photo ID" came from the example, which is why
+  false appointment claims rose to 40%.
+
+### Design decisions with evidence
+
 **If twenty times as many requests arrived at once, the vLLM server would
 limit throughput first.** The database search and page rendering take
-milliseconds; generating a sheet takes 17 seconds on the model instance's
-2 vCPUs.
+milliseconds; one note takes about 33 seconds on the model instance's 2 vCPUs.
+The load test shows what 20 simultaneous requests do. vLLM batches requests
+that arrive together, so going from 1 to 20 at once raised the median wait only
+2.1x (32.6 s to 67.9 s) while total output rose 8.3x (4.9 to 40.7 tokens/s),
+and all 20 succeeded. But the gains shrink at each step (3.2x from 1 to 5,
+2.0x from 5 to 10, 1.3x from 10 to 20) as the CPU saturates, and between 10
+and 20 requests each extra request added about 2.1 s to the median wait. If
+that trend continued (an extrapolation, not measured), somewhere around 40
+simultaneous requests the slowest replies would pass the app's 120-second
+limit for the model, and those volunteers would see "The model server is not
+responding." The ways out, cheapest first: queue requests in the app instead
+of sending them all at once; run more model instances behind a load balancer
+(each m7i-flex.large handled about 15 notes per minute at 20 simultaneous
+requests); or move to a GPU instance.
 
-The load test shows what happens. vLLM batches simultaneous requests, so going
-from 1 to 20 at once raised each request's latency only 2.5x (16.9 s to
-41.8 s) while total output rose 7.9x (14.8 to 117 tokens/s), and all 20
-succeeded. But the gains shrink with each step (4.0x from 1 to 5, 1.5x from
-5 to 10, 1.4x from 10 to 20) as the CPU saturates. Between 5 and 20 requests,
-each extra simultaneous request added about 1.4 s to everyone's wait. If that
-trend continued (an extrapolation, not measured), around 75 simultaneous
-requests would pass the app's 120 s timeout for the model, and users would see
-"the model server is not responding."
+**Choosing Qwen cost throughput, and it was worth it.** At 20 simultaneous
+requests SmolLM2 produced 28.7 sheets per minute against Qwen's 15.5, and
+needed far less memory (Qwen's weights alone take 2.99 GiB as float32).
+But SmolLM2's sheets were copies of the prompt that no client could use, so its
+speed bought nothing.
 
-The test also found that every reply used the full 250-token limit: the
-prompt asks for 3 to 5 sentences (about 100 tokens), but SmolLM2-135M does not
-stop on its own. Time per sheet is therefore set by `VLLM_MAX_TOKENS`, which
-makes it the cheapest lever: a lower limit shortens every request, at the risk
-of cutting a note off mid-sentence. Beyond that, the options are a model that
-stops when it is done, more model instances behind a load balancer, or a GPU
-instance.
+**Every note is reviewed by a person before it is saved.** No prompt brought
+any Qwen version below half its sheets flagged, and the flags cover only what
+can be checked against the directory: invented distances and items to bring
+pass unnoticed. So the app keeps the model's role small and checked: the
+search, distances, and next dates are computed from the database; the model
+only writes them up; the output check flags phone numbers, times, schedules,
+appointments, placeholders, and missing pantry names; and the note opens as a
+draft that the volunteer must review, and can edit, before saving. A note with
+unresolved problems saves only after the volunteer ticks a box confirming they
+checked them, and the saved sheet keeps the model's original wording beside
+the reviewed text. The pantry details on every sheet come straight from the
+database, never from the model.
+
+### Problems found and fixed
+
+| Problem | Evidence | Fix |
+| --- | --- | --- |
+| vLLM crashed at startup with Lecture 12's command | "Engine core initialization failed" with 5.9 GB of RAM free; Docker gives containers 64 MB of shared memory by default | `--shm-size=4g`, a capped KV cache, and `--max-model-len 2048` in `run-vllm.sh` |
+| Qwen would not start with a 2 GB KV cache | "Available memory ... (1.99/7.59 GiB) ... less than requested memory for kv (2.0 GiB)" | 1 GB KV cache, which still held 20 simultaneous requests |
+| SmolLM2 ignored the length request | Every reply hit the 250-token limit in the load test | Model comparison; switched to Qwen |
+| Prompt rules alone did not stop invented details | Prompt v2 was slower and wrote dialogues | Prompt v3 with one worked example |
+| The importer listed some slots twice | A prompt showed the same Thursday 9-3 slot twice, one copy without a frequency | Merge repeated slots, keeping the copy with a frequency |
+| The output check missed or misjudged claims | "don't" with a curly apostrophe counted as an appointment claim; a pantry's hours given to another pantry passed | Normalize apostrophes and markdown, tie claims to the pantry named in the sentence |
+| Flagged notes were saved anyway | 6 of 10 prompt v3 sheets flagged | Review-before-save |
+
+### Limitations
+
+- The model runs on a CPU, so each note takes about half a minute.
+- The output check cannot catch every invented detail, which is why a person
+  reviews each note.
+- The site is served over HTTP, not HTTPS, so passwords cross the network
+  unencrypted. A real deployment would add a domain name and a TLS certificate
+  in nginx and set `COOKIE_SECURE=true`.
+- The pantry directory is only as current as its last import; every page
+  shows the pull date and tells the client to call ahead.
 
 ## AI use
 
