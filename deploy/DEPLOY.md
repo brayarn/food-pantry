@@ -294,6 +294,25 @@ window for the regular user, so they have separate cookies.
    sending the chat request to receiving the full reply, measured inside the
    app; it does not include the database search or page rendering.
 
+## Part 5b. Load test: what happens with many requests at once
+
+Run this when nobody is using the app; it keeps the model busy for a few
+minutes. On the **app instance**:
+
+```bash
+docker compose exec app load-test
+```
+
+It sends 1, then 5, 10 and 20 simultaneous copies of a real referral prompt
+straight to vLLM and prints a table to paste into the README: latency per
+request (median, p90, slowest), the server's total tokens per second, and
+sheets per minute. While it runs, you can watch the model instance work with
+`docker stats vllm` (CPU near 200% means both vCPUs are busy).
+
+Options: `--levels 1,2,4,8` to choose the levels, `--rounds 2` to repeat each
+level, `--csv /tmp/load.csv` to also save a CSV (copy it out with
+`docker compose cp app:/tmp/load.csv .`).
+
 ## Part 6. Show the database and model are private
 
 From your **laptop**:

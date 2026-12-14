@@ -20,6 +20,7 @@ init-db = "app.cli:init_db_main"
 create-admin = "app.cli:create_admin_main"
 import-pantries = "app.cli:import_pantries_main"
 latency-report = "app.cli:latency_report_main"
+load-test = "app.loadtest:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
