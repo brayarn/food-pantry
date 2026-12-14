@@ -91,7 +91,7 @@ def summarize(records: list[dict]) -> dict:
     done = [r for r in records if "error" not in r]
     n = len(done)
 
-    def count(prefix: str) -> int:
+    def count(prefix: str | tuple[str, ...]) -> int:
         return sum(1 for r in done if any(p.startswith(prefix) for p in r["problems"]))
 
     return {
@@ -104,6 +104,10 @@ def summarize(records: list[dict]) -> dict:
         "wrong_phone": _share(count("Phone number"), n),
         "wrong_time": _share(count("Time "), n),
         "no_pantry_named": _share(count("The note does not name"), n),
+        "echoes_prompt": _share(count("Repeats the prompt"), n),
+        "placeholder": _share(count("Contains a placeholder"), n),
+        "wrong_frequency": _share(count(("Says every", "Says weekly")), n),
+        "wrong_appointment": _share(count("Mentions an appointment"), n),
     }
 
 
@@ -117,6 +121,10 @@ ROWS = [
     ("wrong_phone", "... phone number not in directory"),
     ("wrong_time", "... time not in listed hours"),
     ("no_pantry_named", "... names none of the pantries"),
+    ("echoes_prompt", "... repeats the prompt instead of a note"),
+    ("placeholder", "... leaves a [placeholder]"),
+    ("wrong_frequency", "... claims a weekly schedule that isn't"),
+    ("wrong_appointment", "... claims an appointment that isn't required"),
 ]
 
 

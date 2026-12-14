@@ -53,6 +53,14 @@ _ORDINALS = {"1st": 1, "first": 1, "2nd": 2, "second": 2, "3rd": 3, "third": 3,
              "4th": 4, "fourth": 4, "5th": 5, "fifth": 5, "last": -1}
 
 
+def is_weekly(frequency: str | None) -> bool:
+    """True if a slot runs every week (no frequency listed counts as weekly)."""
+    text = (frequency or "every week").lower()
+    if "other" in text or "bi-weekly" in text or "biweekly" in text:
+        return False
+    return "every week" in text or "weekly" in text
+
+
 def upcoming_dates(frequency: str | None, weekday: int, today: date, count: int = 2) -> list[date]:
     """Next dates a slot runs, or [] when the schedule cannot be worked out.
 
@@ -62,7 +70,7 @@ def upcoming_dates(frequency: str | None, weekday: int, today: date, count: int 
     text = (frequency or "every week").lower()
     if "other" in text or "bi-weekly" in text or "biweekly" in text:
         return []
-    weekly = "every week" in text or "weekly" in text
+    weekly = is_weekly(frequency)
     ordinals = {n for word, n in _ORDINALS.items() if re.search(rf"\b{word}\b", text)}
     if not weekly and not ordinals:
         return []

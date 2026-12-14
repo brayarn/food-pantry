@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from app.search import SearchError, fmt_time, search, upcoming_dates, validate_query
+from app.search import SearchError, fmt_time, is_weekly, search, upcoming_dates, validate_query
 from tests.helpers import browser, load_sample, login
 
 TUESDAY = date(2026, 12, 8)
@@ -112,3 +112,12 @@ def test_search_requires_sign_in(app):
     response = browser(app).get("/search", params={"area": "20747", "day": "5", "start": "09:00", "end": "12:00"})
     assert response.status_code == 303
     assert response.headers["location"] == "/login"
+
+
+@pytest.mark.parametrize(
+    "frequency, weekly",
+    [(None, True), ("Every Week", True), ("Weekly", True), ("Every Other Week", False),
+     ("Bi-weekly", False), ("Biweekly", False), ("1st of the Month", False)],
+)
+def test_is_weekly(frequency, weekly):
+    assert is_weekly(frequency) is weekly

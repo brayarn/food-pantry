@@ -12,16 +12,19 @@ import time
 from dataclasses import dataclass
 from datetime import date
 
-from app.search import Match, SearchResult, fmt_time
+from app.search import WEEKDAYS, Match, SearchResult, fmt_time, is_weekly
 
 log = logging.getLogger("app.llm")
 
 MAX_PANTRIES_IN_PROMPT = 3  # keeps the prompt short enough for a very small model
 
 SYSTEM_PROMPT = (
-    "You help food pantry volunteers. Write a short referral note for a client "
-    "using ONLY the facts given. Never invent pantry names, addresses, phone "
-    "numbers, dates, or times. Use plain, friendly sentences."
+    "You write short referral notes that a food pantry volunteer reads to a "
+    "client or hands to them. Use ONLY the facts given. Never add distances, "
+    "items to bring, appointment rules, or schedules that are not in the facts, "
+    "and never invent names, addresses, phone numbers, dates, or times. Write "
+    "directly to the client in plain sentences. Do not write a letter: no "
+    "greeting, no sign-off, and no placeholders in square brackets."
 )
 
 
@@ -48,9 +51,8 @@ def describe(match: Match) -> str:
         parts.append(f"Open {slot.when}.")
         if slot.upcoming:
             dates = [date.fromisoformat(d) for d in slot.upcoming]
-            parts.append(f"Next dates: {' and '.join(f'{d:%A}, {d:%B} {d.day}' for d in dates)}.")
-        if slot.appointment_only:
-            parts.append("Appointment required.")
+            parts.append(f"Next open dates: {' and '.join(f'{d:%A}, {d:%B} {d.day}' for d in dates)}.")
+        parts.append("Appointment required." if slot.appointment_only else "No appointment needed.")
         if slot.requirements:
             parts.append(f"Bring: {slot.requirements}.")
         if slot.residents_only:
@@ -66,8 +68,9 @@ def build_messages(result: SearchResult) -> list[dict]:
     user = (
         f"The client can pick up food on {result.window}, near {result.area}.\n\n"
         f"Pantries open then, closest first:\n{facts}\n\n"
-        "Write 3 to 5 short sentences to the client: which pantry to try first and "
-        "when, whether they need an appointment, and what to bring."
+        "Write 3 to 5 short sentences to the client. Name the first pantry exactly "
+        "as written above, say when to go using its next open dates, say whether an "
+        "appointment is needed, and say what to bring only if the facts list it."
     )
     return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
 
@@ -112,7 +115,28 @@ class VLLMWriter:
 
 
 _PHONE_RE = re.compile(r"\(?\b(\d{3})\)?[\s.-]*(\d{3})[\s.-]*(\d{4})\b")
+_PROMPT_PHRASES = (
+    "the client can pick up food on",
+    "pantries open then, closest first",
+    "next open dates:",
+    "next dates:",
+)
+_DAYS = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+_PLACEHOLDER_RE = re.compile(r"\[[^\[\]\n]{1,40}\]")
+_EVERY_DAY_RE = re.compile(rf"\b(?:every|each)\s+({_DAYS})\b|\b({_DAYS})s\b", re.IGNORECASE)
+_WEEKLY_RE = re.compile(r"\b(?:every week|each week|(?<!bi-)(?<!bi)weekly)\b", re.IGNORECASE)
+_NEGATION_RE = re.compile(
+    r"\b(?:no|not|don't|do not|doesn't|does not|without|isn't|is not|never)\b", re.IGNORECASE
+)
 _TIME_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\b\.?", re.IGNORECASE)
+
+
+def _minutes(m: re.Match) -> int | None:
+    """A _TIME_RE match as minutes after midnight, or None if it is not a real time."""
+    hour, minute = int(m.group(1)), int(m.group(2) or 0)
+    if not (1 <= hour <= 12 and minute < 60):
+        return None
+    return (hour % 12 + (12 if m.group(3).lower() == "p" else 0)) * 60 + minute
 
 
 def _digits(phone: str) -> str:
@@ -136,14 +160,47 @@ def check_output(text: str, result: SearchResult) -> list[str]:
         for slot in match.slots:
             known_times.update({slot.start_min, slot.end_min})
     for m in _TIME_RE.finditer(text):
-        hour, minute = int(m.group(1)), int(m.group(2) or 0)
-        if not (1 <= hour <= 12 and minute < 60):
+        minutes = _minutes(m)
+        if minutes is None:
             continue
-        minutes = (hour % 12 + (12 if m.group(3).lower() == "p" else 0)) * 60 + minute
         if minutes not in known_times:
             problems.append(f"Time {fmt_time(minutes)} does not match any listed hours.")
 
     lowered = text.lower()
     if not any(m.name.lower() in lowered for m in shown):
         problems.append("The note does not name any of the listed pantries.")
+
+    # Phrases that only appear in the prompt: the model copied it back.
+    if any(phrase in lowered for phrase in _PROMPT_PHRASES):
+        problems.append("Repeats the prompt's fact list instead of writing a note.")
+
+    for placeholder in dict.fromkeys(_PLACEHOLDER_RE.findall(text)):
+        problems.append(f"Contains a placeholder: {placeholder}")
+
+    slots = [slot for match in shown for slot in match.slots]
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    for sentence in sentences:
+        # Times in the same sentence pin the claim to a slot: "10:00 AM to
+        # 1:00 PM every Wednesday" must match a weekly Wednesday 10-1 slot.
+        times = {t for t in (_minutes(m) for m in _TIME_RE.finditer(sentence)) if t is not None}
+        for m in _EVERY_DAY_RE.finditer(sentence):
+            day_name = (m.group(1) or m.group(2)).capitalize()
+            weekday = WEEKDAYS.index(day_name)
+            weekly = [s for s in slots if s.weekday == weekday and is_weekly(s.frequency)]
+            if times:
+                weekly = [s for s in weekly if {s.start_min, s.end_min} & times]
+            if not weekly:
+                problems.append(
+                    f"Says every {day_name}, but the listed hours are not every {day_name}."
+                )
+    if _WEEKLY_RE.search(text) and not any(is_weekly(s.frequency) for s in slots):
+        problems.append("Says weekly, but none of the listed pantries is open every week.")
+
+    if not any(s.appointment_only for s in slots):
+        for sentence in sentences:
+            if "appointment" in sentence.lower() and not _NEGATION_RE.search(sentence):
+                problems.append(
+                    "Mentions an appointment, but none of the listed pantries requires one."
+                )
+                break
     return problems
