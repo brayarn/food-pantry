@@ -1,7 +1,7 @@
 import json
 from datetime import date
 
-from app.evaluate import compare_main, comparison_table, evaluate, pick_cases, summarize
+from app.evaluate import compare_main, comparison_table, evaluate, pick_cases, recheck, summarize
 from app.llm import Generation, ModelUnavailable
 from tests.helpers import load_sample
 
@@ -88,3 +88,17 @@ def test_compare_command_prints_table_and_examples(tmp_path, capsys):
     assert "| | a | b |" in out
     assert "--- Example: 20747, Saturday ---" in out
     assert out.count("Go to Alpha.") == 2
+
+
+def test_recheck_applies_current_rules_and_labels_name_columns(conn):
+    load_sample(conn)
+    run = {"model": "org/m", "records": [
+        {"area": "20747", "day": "Saturday", "latency_ms": 1000, "completion_tokens": 10,
+         "finish_reason": "stop", "words": 5, "problems": [],
+         "text": "Dear [Client's Name], visit Test Pantry Alpha."},
+    ]}
+    recheck(conn, [run], 3.0, TODAY)
+    assert any("placeholder" in p for p in run["records"][0]["problems"])
+    table = comparison_table([run], ["Qwen prompt v1"])
+    assert table.splitlines()[0] == "| | Qwen prompt v1 |"
+    assert "| ... leaves a [placeholder] | 1/1 (100%) |" in table

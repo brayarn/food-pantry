@@ -105,6 +105,7 @@ def summarize(records: list[dict]) -> dict:
         "wrong_time": _share(count("Time "), n),
         "no_pantry_named": _share(count("The note does not name"), n),
         "echoes_prompt": _share(count("Repeats the prompt"), n),
+        "copies_example": _share(count("Copies the worked example"), n),
         "placeholder": _share(count("Contains a placeholder"), n),
         "wrong_frequency": _share(count(("Says every", "Says weekly")), n),
         "wrong_appointment": _share(count("Mentions an appointment"), n),
@@ -122,14 +123,30 @@ ROWS = [
     ("wrong_time", "... time not in listed hours"),
     ("no_pantry_named", "... names none of the pantries"),
     ("echoes_prompt", "... repeats the prompt instead of a note"),
+    ("copies_example", "... copies the worked example"),
     ("placeholder", "... leaves a [placeholder]"),
     ("wrong_frequency", "... claims a weekly schedule that isn't"),
     ("wrong_appointment", "... claims an appointment that isn't required"),
 ]
 
 
-def comparison_table(runs: list[dict]) -> str:
-    names = [run["model"].split("/")[-1] for run in runs]
+def recheck(conn: Connection, runs: list[dict], radius_miles: float, today: date) -> None:
+    """Re-apply today's output check to saved runs, so every run is judged alike.
+
+    Re-runs each record's search to get the facts its prompt contained. That is
+    exact only while the directory has not been re-imported since the run.
+    """
+    for run in runs:
+        for rec in run["records"]:
+            if "error" in rec:
+                continue
+            result = search(conn, rec["area"], WEEKDAYS.index(rec["day"]), *WINDOW,
+                            radius_miles, today)
+            rec["problems"] = check_output(rec["text"], result)
+
+
+def comparison_table(runs: list[dict], labels: list[str] | None = None) -> str:
+    names = labels or [run["model"].split("/")[-1] for run in runs]
     summaries = [summarize(run["records"]) for run in runs]
     lines = [
         "| | " + " | ".join(names) + " |",
@@ -183,19 +200,36 @@ def compare_main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="compare-models",
                                      description="Compare saved evaluate-model runs.")
     parser.add_argument("runs", nargs="+", help="JSON files written by evaluate-model")
+    parser.add_argument("--labels", help="comma-separated column names, one per run")
     parser.add_argument("--examples", type=int, default=1,
                         help="how many cases to print each model's sheet for (default 1)")
+    parser.add_argument("--recheck", action="store_true",
+                        help="re-apply the current output check to every run (needs the database)")
     args = parser.parse_args(argv)
     runs = [json.load(open(path)) for path in args.runs]
+    labels = [x.strip() for x in args.labels.split(",")] if args.labels else None
+    if labels and len(labels) != len(runs):
+        raise SystemExit(f"--labels has {len(labels)} names for {len(runs)} runs.")
 
-    print(comparison_table(runs))
-    print(f"\nmax_tokens: " + ", ".join(f"{r['model']}={r['max_tokens']}" for r in runs))
+    if args.recheck:
+        from app.config import get_settings
+        from app.db import make_engine
+
+        settings = get_settings()
+        today = datetime.now(ZoneInfo(settings.timezone)).date()
+        with make_engine(settings.database_url).connect() as conn:
+            recheck(conn, runs, settings.search_radius_miles, today)
+        print("All runs checked with the current output check.\n")
+
+    print(comparison_table(runs, labels))
+    names = labels or [r["model"] for r in runs]
+    print("\nmax_tokens: " + ", ".join(f"{n}={r['max_tokens']}" for n, r in zip(names, runs)))
     for i in range(args.examples):
         first = runs[0]["records"][i]
         print(f"\n--- Example: {first['area']}, {first['day']} ---")
-        for run in runs:
+        for name, run in zip(names, runs):
             rec = run["records"][i]
-            print(f"\n[{run['model']}]")
+            print(f"\n[{name}]")
             print(rec.get("text") or rec.get("error"))
             if rec.get("problems"):
                 print("Flagged: " + "; ".join(rec["problems"]))
