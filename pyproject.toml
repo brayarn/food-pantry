@@ -21,6 +21,8 @@ create-admin = "app.cli:create_admin_main"
 import-pantries = "app.cli:import_pantries_main"
 latency-report = "app.cli:latency_report_main"
 load-test = "app.loadtest:main"
+evaluate-model = "app.evaluate:evaluate_main"
+compare-models = "app.evaluate:compare_main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

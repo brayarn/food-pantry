@@ -313,6 +313,39 @@ Options: `--levels 1,2,4,8` to choose the levels, `--rounds 2` to repeat each
 level, `--csv /tmp/load.csv` to also save a CSV (copy it out with
 `docker compose cp app:/tmp/load.csv .`).
 
+## Part 5c. Compare two models
+
+vLLM serves one model at a time, so this runs the same 10 searches through
+SmolLM2-135M, then through Qwen2.5-0.5B, and compares the two runs. Allow about
+30 minutes. Nobody should use the app meanwhile: while Qwen is being served, the
+app (still set to SmolLM2) cannot write sheets.
+
+1. **App instance**, with SmolLM2 still running:
+   ```bash
+   docker compose exec app evaluate-model --out /tmp/smollm.json
+   docker compose cp app:/tmp/smollm.json ~/smollm.json      # keep a copy on the host
+   ```
+2. **Model instance**: get the latest script and start Qwen with the **same** key:
+   ```bash
+   cd ~/pantry-referral && git pull
+   export VLLM_API_KEY="<VLLM_API_KEY>"
+   VLLM_MODEL=Qwen/Qwen2.5-0.5B-Instruct ./deploy/model/run-vllm.sh
+   docker logs -f vllm          # wait for "Application startup complete", then Ctrl+C
+   ```
+3. **App instance**: run the same searches through Qwen and compare:
+   ```bash
+   docker compose exec app evaluate-model --model Qwen/Qwen2.5-0.5B-Instruct --out /tmp/qwen.json
+   docker compose cp app:/tmp/qwen.json ~/qwen.json
+   docker compose exec app compare-models /tmp/smollm.json /tmp/qwen.json --examples 2
+   ```
+4. **Choose which model the app uses.**
+   - Keep Qwen: on the app instance, set `VLLM_MODEL=Qwen/Qwen2.5-0.5B-Instruct`
+     in `.env`, then `docker compose up -d`.
+   - Go back to SmolLM2: on the model instance, run `./deploy/model/run-vllm.sh`
+     with no `VLLM_MODEL`.
+
+   Either way, write a test sheet in the app afterwards to confirm it works.
+
 ## Part 6. Show the database and model are private
 
 From your **laptop**:

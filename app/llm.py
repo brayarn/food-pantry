@@ -35,6 +35,8 @@ class Generation:
     model: str
     latency_ms: int
     completion_tokens: int | None
+    # "stop" if the model finished on its own, "length" if max_tokens cut it off
+    finish_reason: str | None = None
 
 
 def describe(match: Match) -> str:
@@ -98,10 +100,15 @@ class VLLMWriter:
             raise ModelUnavailable(str(exc)) from exc
         latency_ms = round((time.perf_counter() - started) * 1000)
         tokens = response.usage.completion_tokens if response.usage else None
-        log.info("vLLM reply in %d ms, %s completion tokens", latency_ms, tokens)
-        text = (response.choices[0].message.content or "").strip()
+        choice = response.choices[0]
+        log.info(
+            "vLLM reply in %d ms, %s completion tokens, finish_reason=%s",
+            latency_ms, tokens, choice.finish_reason,
+        )
+        text = (choice.message.content or "").strip()
         return Generation(text=text, model=response.model or self.model,
-                          latency_ms=latency_ms, completion_tokens=tokens)
+                          latency_ms=latency_ms, completion_tokens=tokens,
+                          finish_reason=choice.finish_reason)
 
 
 _PHONE_RE = re.compile(r"\(?\b(\d{3})\)?[\s.-]*(\d{3})[\s.-]*(\d{4})\b")
