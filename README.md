@@ -28,6 +28,7 @@ so copies drift out of date.
    created for them.
 2. They enter a ZIP code or neighborhood (`20017`) and a pickup window
    (`Saturday`, `9:00`–`12:00`).
+   Optionally, the volunteer ticks what the client needs: home delivery, walk-up, prepared meals (no kitchen to cook in), or no appointment. These come from structured fields in the food bank's data; a pantry whose entry leaves a field blank is shown separately as "may fit, call to check" rather than hidden.
 3. The app queries the pantry directory in the database for pantries in that
    area that are open during that window, and shows the directory's "last
    verified" date.
@@ -379,7 +380,7 @@ database, never from the model.
   in nginx and set `COOKIE_SECURE=true`.
 - The pantry directory is only as current as its last import; every page
   shows the pull date and tells the client to call ahead.
-
+- Dietary, cultural, and allergy matching are not offered: the food bank's data has no such fields (1 of 610 distribution slots mentions halal, none kosher), and suggesting a pantry is safe for an allergy could put a client at risk. Every sheet tells the client to raise allergies with the pantry instead.
 ## AI use
 
 This project was built with help from Claude (Anthropic). Claude drafted the
