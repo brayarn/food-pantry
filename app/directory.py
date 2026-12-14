@@ -98,7 +98,8 @@ def parse_record(attrs: dict) -> tuple[dict, list[dict]] | None:
         "latitude": _float(attrs.get("latitude")),
         "longitude": _float(attrs.get("longitude")),
     }
-    slots, seen = [], set()
+    slots: list[dict] = []
+    seen: dict[tuple, list[int]] = {}
     for weekday, day in enumerate(DAYS):
         for i in range(1, SLOTS_PER_DAY + 1):
             start = parse_time(attrs.get(f"{day}_start{i}"))
@@ -106,10 +107,17 @@ def parse_record(attrs: dict) -> tuple[dict, list[dict]] | None:
             if start is None or end is None or end <= start:
                 continue
             frequency = clean(attrs.get(f"{day}_Frequency{i}"))
-            key = (weekday, start, end, frequency)
-            if key in seen:  # the source often repeats slot 1 in slots 2 and 3
+            # The source often repeats slot 1 in slots 2 and 3, sometimes with
+            # the frequency left blank. Same day and hours with the same or a
+            # blank frequency is one slot; keep whichever copy has a frequency.
+            same_hours = seen.get((weekday, start, end), [])
+            if frequency is None and same_hours:
                 continue
-            seen.add(key)
+            if any(slots[j]["frequency"] in (frequency, None) for j in same_hours):
+                j = next(j for j in same_hours if slots[j]["frequency"] in (frequency, None))
+                slots[j]["frequency"] = frequency
+                continue
+            seen.setdefault((weekday, start, end), []).append(len(slots))
             residents = attrs.get(f"{day}_ResidentsOnly{i}")
             slots.append(
                 {

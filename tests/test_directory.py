@@ -85,3 +85,25 @@ def test_import_command_reads_a_saved_file(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'cli.db'}")
     import_pantries_main(["--file", str(SAMPLE)])
     assert "Loaded 4 pantries with 5 distribution slots" in capsys.readouterr().out
+
+
+def _thursday(*slots):
+    attrs = {"agency_ref": "X", "name": "X", "address1": "1 Main St"}
+    for i, (start, end, frequency) in enumerate(slots, start=1):
+        attrs.update({f"Thursday_start{i}": start, f"Thursday_end{i}": end,
+                      f"Thursday_Frequency{i}": frequency})
+    return directory.parse_record(attrs)[1]
+
+
+def test_repeated_slot_with_blank_frequency_is_merged():
+    # Seen in the real data: slot 2 repeats slot 1's hours with no frequency.
+    slots = _thursday(("9:00 AM", "3:00 PM", "Every week"), ("9:00 AM", "3:00 PM", None))
+    assert [(s["start_min"], s["frequency"]) for s in slots] == [(540, "Every week")]
+    # The other way round keeps the copy that has a frequency.
+    slots = _thursday(("9:00 AM", "3:00 PM", None), ("9:00 AM", "3:00 PM", "Every week"))
+    assert [(s["start_min"], s["frequency"]) for s in slots] == [(540, "Every week")]
+
+
+def test_same_hours_with_different_frequencies_are_kept():
+    slots = _thursday(("9:00 AM", "11:00 AM", "1st of the Month"), ("9:00 AM", "11:00 AM", "3rd of the Month"))
+    assert [s["frequency"] for s in slots] == ["1st of the Month", "3rd of the Month"]
