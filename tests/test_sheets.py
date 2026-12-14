@@ -1,22 +1,24 @@
-"""Writing, saving, and retrieving referral sheets, including the spec's
-persistence and isolation checks."""
+"""Drafting, reviewing, saving, and retrieving referral sheets, including the
+spec's persistence and isolation checks."""
 
 import pytest
 from sqlalchemy import func, select
 
 from app import accounts
-from app.db import referral_sheets
+from app.db import referral_sheets, sheet_drafts
 from app.main import create_app
 from tests.helpers import FakeWriter, browser, load_sample, login
 
 QUERY = {"area": "20747", "day": "5", "start": "09:00", "end": "12:00"}
+CLEAN_NOTE = "Go to Test Pantry Alpha on Saturday at 9:00 AM."
+WRONG_PHONE = "Call Test Pantry Alpha at (555) 010-9999."
 
 
 @pytest.fixture
 def writer(app):
     with app.state.engine.begin() as conn:
         load_sample(conn)
-    app.state.writer = FakeWriter()
+    app.state.writer = FakeWriter(text=CLEAN_NOTE)
     return app.state.writer
 
 
@@ -26,48 +28,116 @@ def signed_in(app, username="alice", password="alice password"):
     return client
 
 
-def make_sheet(client) -> str:
+def make_draft(client) -> str:
     response = client.post("/sheets", data=QUERY)
+    assert response.status_code == 303, response.text
+    assert response.headers["location"].startswith("/drafts/")
+    return response.headers["location"]
+
+
+def save(client, draft_url, text, confirm=False):
+    data = {"text": text, **({"confirm": "yes"} if confirm else {})}
+    return client.post(f"{draft_url}/save", data=data)
+
+
+def make_sheet(client, text=CLEAN_NOTE) -> str:
+    response = save(client, make_draft(client), text)
     assert response.status_code == 303, response.text
     return response.headers["location"]
 
 
-def sheet_count(app) -> int:
+def count(app, table) -> int:
     with app.state.engine.connect() as conn:
-        return conn.execute(select(func.count()).select_from(referral_sheets)).scalar_one()
+        return conn.execute(select(func.count()).select_from(table)).scalar_one()
 
 
-def test_writing_a_sheet_saves_model_text_and_facts(app, writer):
+def test_the_model_note_is_a_draft_until_saved(app, writer):
     client = signed_in(app)
-    url = make_sheet(client)
-    page = client.get(url)
+    draft_url = make_draft(client)
+    page = client.get(draft_url)
     assert page.status_code == 200
-    assert "Go to Test Pantry Alpha on Saturday at 9:00 AM." in page.text
-    # Contact details on the page come from the directory, not the model.
-    assert "(555) 010-0202" in page.text
-    assert "1234 ms" in page.text
-    assert "Check before sharing" not in page.text
+    assert f">{CLEAN_NOTE}</textarea>" in page.text
+    assert "The check found no problems" in page.text
+    assert "(555) 010-0202" in page.text  # directory details shown for comparison
+    assert count(app, referral_sheets) == 0
+    assert draft_url not in client.get("/sheets").text
     # The model only saw the matching pantries.
     prompt = writer.calls[0][-1]["content"]
     assert "Test Pantry Bravo" in prompt and "Test Pantry Delta" not in prompt
 
 
-def test_flagged_notes_carry_a_warning(app, writer):
-    writer.text = "Call Test Pantry Alpha at (555) 010-9999."
+def test_saving_an_unedited_clean_note(app, writer):
     client = signed_in(app)
     page = client.get(make_sheet(client))
-    assert "Check before sharing" in page.text
+    assert page.status_code == 200
+    assert CLEAN_NOTE in page.text
+    assert "saved as the model wrote it" in page.text
+    assert "1234 ms" in page.text
+
+
+def test_flagged_note_can_be_fixed_before_saving(app, writer):
+    writer.text = WRONG_PHONE
+    client = signed_in(app)
+    draft_url = make_draft(client)
+    page = client.get(draft_url)
     assert "Phone number (555) 010-9999 is not in the directory." in page.text
 
+    # Saving it unchanged without confirming is refused, and nothing is saved.
+    refused = save(client, draft_url, WRONG_PHONE)
+    assert refused.status_code == 400
+    assert "still has the problems below" in refused.text
+    assert count(app, referral_sheets) == 0
 
-def test_model_outage_saves_nothing(app, writer):
+    # The volunteer corrects the number; the fixed note saves without a warning.
+    fixed = "Call Test Pantry Alpha at (555) 010-0101."
+    sheet = client.get(save(client, draft_url, fixed).headers["location"])
+    assert fixed in sheet.text
+    assert "Saved with problems" not in sheet.text
+    assert "Reviewed and edited by the volunteer" in sheet.text
+    assert WRONG_PHONE in sheet.text  # the model's original, under "show what the model wrote"
+
+
+def test_confirmed_problems_are_saved_with_a_warning(app, writer):
+    writer.text = WRONG_PHONE
+    client = signed_in(app)
+    response = save(client, make_draft(client), WRONG_PHONE, confirm=True)
+    assert response.status_code == 303
+    sheet = client.get(response.headers["location"])
+    assert "Saved with problems the volunteer confirmed checking" in sheet.text
+
+
+def test_an_empty_note_is_refused(app, writer):
+    client = signed_in(app)
+    assert save(client, make_draft(client), "   ").status_code == 400
+    assert count(app, referral_sheets) == 0
+
+
+def test_a_saved_draft_cannot_be_saved_twice(app, writer):
+    client = signed_in(app)
+    draft_url = make_draft(client)
+    first = save(client, draft_url, CLEAN_NOTE).headers["location"]
+    again = save(client, draft_url, "Something else entirely.")
+    assert again.headers["location"] == first
+    assert client.get(draft_url).headers["location"] == first
+    assert count(app, referral_sheets) == 1
+
+
+def test_discarding_a_draft(app, writer):
+    client = signed_in(app)
+    draft_url = make_draft(client)
+    assert client.post(f"{draft_url}/discard").status_code == 303
+    assert client.get(draft_url).status_code == 404
+    assert count(app, sheet_drafts) == 0
+
+
+def test_model_outage_creates_no_draft(app, writer):
     writer.fail = True
     client = signed_in(app)
     response = client.post("/sheets", data=QUERY)
     assert response.status_code == 503
     assert "model server is not responding" in response.text
     assert "Test Pantry Alpha" in response.text  # search results still shown
-    assert sheet_count(app) == 0
+    assert count(app, sheet_drafts) == 0
 
 
 def test_no_matches_means_no_model_call(app, writer):
@@ -77,10 +147,13 @@ def test_no_matches_means_no_model_call(app, writer):
     assert writer.calls == []
 
 
-def test_sheets_require_sign_in(app, writer):
+def test_drafts_and_sheets_require_sign_in(app, writer):
     assert browser(app).post("/sheets", data=QUERY).status_code == 401
     assert browser(app).get("/sheets").status_code == 303
-    assert writer.calls == []
+    draft_url = make_draft(signed_in(app))
+    assert browser(app).get(draft_url).status_code == 303
+    assert browser(app).post(f"{draft_url}/save", data={"text": "x"}).status_code == 401
+    assert len(writer.calls) == 1
 
 
 def test_saved_sheet_survives_logout_and_app_restart(app, writer):
@@ -94,36 +167,46 @@ def test_saved_sheet_survives_logout_and_app_restart(app, writer):
     fresh = signed_in(restarted)
     page = fresh.get(url)
     assert page.status_code == 200
-    assert "Go to Test Pantry Alpha" in page.text
+    assert CLEAN_NOTE in page.text
     assert url in fresh.get("/sheets").text
     restarted.state.engine.dispose()
 
 
-def test_another_account_cannot_read_list_or_delete_a_sheet(app, writer):
+def test_another_account_cannot_touch_drafts_or_sheets(app, writer):
     alice = signed_in(app)
-    url = make_sheet(alice)
+    draft_url = make_draft(alice)
+    sheet_url = make_sheet(alice)
 
     with app.state.engine.begin() as conn:
         accounts.create_user(conn, "bob", "bob password", "user")
     bob = signed_in(app, "bob", "bob password")
-    assert bob.get(url).status_code == 404
-    assert url not in bob.get("/sheets").text
-    assert bob.post(f"{url}/delete").status_code == 404
-    assert alice.get(url).status_code == 200  # untouched
+    assert bob.get(draft_url).status_code == 404
+    assert save(bob, draft_url, "Bob's text").status_code == 404
+    assert bob.post(f"{draft_url}/discard").status_code == 404
+    assert bob.get(sheet_url).status_code == 404
+    assert sheet_url not in bob.get("/sheets").text
+    assert bob.post(f"{sheet_url}/delete").status_code == 404
+    # Alice's work is untouched.
+    assert alice.get(draft_url).status_code == 200
+    assert alice.get(sheet_url).status_code == 200
 
 
-def test_owner_can_delete_a_sheet(app, writer):
+def test_owner_can_delete_a_sheet_and_its_draft(app, writer):
     client = signed_in(app)
     url = make_sheet(client)
     assert client.post(f"{url}/delete").status_code == 303
     assert client.get(url).status_code == 404
+    assert count(app, sheet_drafts) == 0
 
 
-def test_deleting_an_account_deletes_its_sheets(app, writer):
-    make_sheet(signed_in(app))
+def test_deleting_an_account_deletes_its_drafts_and_sheets(app, writer):
+    client = signed_in(app)
+    make_sheet(client)
+    make_draft(client)
     with app.state.engine.begin() as conn:
         alice_id = conn.execute(
             select(accounts.users.c.id).where(accounts.users.c.username == "alice")
         ).scalar_one()
         accounts.delete_user(conn, alice_id)
-    assert sheet_count(app) == 0
+    assert count(app, referral_sheets) == 0
+    assert count(app, sheet_drafts) == 0

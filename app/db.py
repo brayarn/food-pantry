@@ -123,6 +123,44 @@ referral_sheets = Table(
     Column("directory_pulled_at", DateTime),
 )
 
+# What the model wrote, before the volunteer reviews it. Saving a draft creates
+# a referral_sheets row with the reviewed text and links it here, so the
+# model's original wording is kept next to what the volunteer approved. A new
+# table rather than new columns, because init-db only creates missing tables.
+sheet_drafts = Table(
+    "sheet_drafts",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column(
+        "user_id",
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("created_at", DateTime, nullable=False),
+    Column("area", String(60), nullable=False),
+    Column("weekday", Integer, nullable=False),
+    Column("start_min", Integer, nullable=False),
+    Column("end_min", Integer, nullable=False),
+    Column("facts_json", Text, nullable=False),
+    Column("model_text", Text, nullable=False),
+    Column("model_name", String(200), nullable=False),
+    Column("check_problems_json", Text, nullable=False),
+    Column("latency_ms", Integer, nullable=False),
+    Column("completion_tokens", Integer),
+    Column("finish_reason", String(20)),
+    Column("directory_pulled_at", DateTime),
+    Column(
+        "saved_sheet_id",
+        Integer,
+        ForeignKey("referral_sheets.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    ),
+    Column("saved_at", DateTime),
+)
+
 # When the directory was last pulled, so every page can show its age.
 directory_imports = Table(
     "directory_imports",

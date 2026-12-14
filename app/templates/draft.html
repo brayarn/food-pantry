@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Review the note · Pantry Referral Guide{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Review the referral note</h1>
+  <p class="muted">For pickup {{ draft.window }}, near {{ draft.area }}. Written by {{ draft.model_name }} in {{ (draft.latency_ms / 1000) | round(1) }} s. Nothing is saved until you click Save sheet.</p>
+
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+  {% if problems %}
+  <div class="warning" role="alert">
+    <strong>The check found {{ problems | length }} problem{{ "s" if problems | length > 1 }}:</strong>
+    <ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
+    Compare the note with the pantry details below and fix it.
+  </div>
+  {% else %}
+  <p class="ok">The check found no problems. Read the note once more before saving.</p>
+  {% endif %}
+
+  <form method="post" action="/drafts/{{ draft.id }}/save">
+    <label for="text">Note for the client</label>
+    <textarea id="text" name="text" rows="9" maxlength="{{ max_chars }}" required>{{ text }}</textarea>
+    {% if problems %}
+    <label class="inline"><input type="checkbox" name="confirm" value="yes"> I have checked these problems against the pantry details, and the note is right as it stands.</label>
+    {% endif %}
+    <button type="submit">Save sheet</button>
+  </form>
+  <form method="post" action="/drafts/{{ draft.id }}/discard">
+    <button class="link" type="submit">Discard this note</button>
+  </form>
+  <p class="muted small">The check catches wrong phone numbers and times, schedules that are not weekly, appointments that are not required, placeholders, and notes that name no pantry. It cannot catch everything, such as an invented distance or item to bring, so read the whole note.</p>
+</div>
+
+<div class="card">
+  <h2>Pantry details from the directory</h2>
+  {% for m in draft.matches %}
+  <h3>{{ m.name }}</h3>
+  <p>{{ m.full_address }}<br>{% if m.phone %}Phone: {{ m.phone }}{% else %}No phone listed{% endif %}</p>
+  {% include "_slots.html" %}
+  {% endfor %}
+  <p class="muted small">Source: {{ attribution }}{% if draft.directory_pulled_at %}, pulled {{ draft.directory_pulled_at.strftime("%Y-%m-%d") }}{% endif %}.</p>
+</div>
+{% endblock %}

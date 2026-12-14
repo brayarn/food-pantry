@@ -112,7 +112,7 @@ def create_sheet(
     user: User = Depends(current_user),
     engine: Engine = Depends(get_engine),
 ):
-    """Search again on the server, ask the model to write it up, and save it."""
+    """Search again on the server, ask the model for a note, and open it for review."""
     form = {"area": area, "day": day, "start": start, "end": end}
     try:
         result, latest = _run_search(request, engine, form)
@@ -133,15 +133,101 @@ def create_sheet(
         )
     problems = check_output(generation.text, result)
     log.info(
-        "sheet for user %s: %d ms, %s tokens, %d check problems",
-        user.id, generation.latency_ms, generation.completion_tokens, len(problems),
+        "draft for user %s: %d ms, %s tokens, finish_reason=%s, %d check problems",
+        user.id, generation.latency_ms, generation.completion_tokens,
+        generation.finish_reason, len(problems),
     )
     with engine.begin() as conn:
-        sheet_id = sheets.create_sheet(
+        draft_id = sheets.create_draft(
             conn, user.id, result, generation, problems,
             latest.pulled_at if latest else None,
         )
+    return RedirectResponse(f"/drafts/{draft_id}", status_code=status.HTTP_303_SEE_OTHER)
+
+
+def _owned_draft(engine: Engine, user: User, draft_id: int) -> sheets.Draft:
+    with engine.connect() as conn:
+        draft = sheets.get_draft(conn, user.id, draft_id)
+    if draft is None:
+        # Same answer whether the draft is missing or someone else's.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Draft not found")
+    return draft
+
+
+def _review_page(request, user, draft, *, text, problems, error=None, status_code=200):
+    return templates.TemplateResponse(
+        request, "draft.html",
+        {"user": user, "draft": draft, "text": text, "problems": problems,
+         "error": error, "attribution": directory.ATTRIBUTION,
+         "max_chars": sheets.MAX_NOTE_CHARS},
+        status_code=status_code,
+    )
+
+
+@router.get("/drafts/{draft_id}", response_class=HTMLResponse)
+def review_draft(
+    request: Request,
+    draft_id: int,
+    user: User = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+):
+    draft = _owned_draft(engine, user, draft_id)
+    if draft.saved_sheet_id is not None:
+        return RedirectResponse(f"/sheets/{draft.saved_sheet_id}", status_code=status.HTTP_303_SEE_OTHER)
+    return _review_page(request, user, draft, text=draft.model_text, problems=draft.problems)
+
+
+@router.post("/drafts/{draft_id}/save")
+def save_draft(
+    request: Request,
+    draft_id: int,
+    text: Annotated[str, Form()],
+    confirm: Annotated[str | None, Form()] = None,
+    user: User = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+):
+    """Re-check the reviewed text and save it as a sheet.
+
+    If the check still finds problems, the volunteer must tick a box saying
+    they have checked them before the sheet is saved.
+    """
+    draft = _owned_draft(engine, user, draft_id)
+    if draft.saved_sheet_id is not None:
+        return RedirectResponse(f"/sheets/{draft.saved_sheet_id}", status_code=status.HTTP_303_SEE_OTHER)
+    text = text.strip()
+    if not text:
+        return _review_page(request, user, draft, text=text, problems=[],
+                            error="The note is empty.", status_code=400)
+    if len(text) > sheets.MAX_NOTE_CHARS:
+        return _review_page(request, user, draft, text=text, problems=[],
+                            error=f"Keep the note under {sheets.MAX_NOTE_CHARS} characters.",
+                            status_code=400)
+
+    problems = check_output(text, draft.search_result())
+    if problems and not confirm:
+        return _review_page(
+            request, user, draft, text=text, problems=problems,
+            error="The note still has the problems below. Fix them, or tick the box "
+                  "to confirm you have checked them, then save again.",
+            status_code=400,
+        )
+    with engine.begin() as conn:
+        sheet_id = sheets.save_draft(conn, user.id, draft, text, problems)
+    log.info("draft %s saved as sheet %s, edited=%s, %d problems left",
+             draft.id, sheet_id, text != draft.model_text.strip(), len(problems))
     return RedirectResponse(f"/sheets/{sheet_id}", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@router.post("/drafts/{draft_id}/discard")
+def discard_draft(
+    draft_id: int,
+    user: User = Depends(current_user),
+    engine: Engine = Depends(get_engine),
+):
+    with engine.begin() as conn:
+        if not sheets.discard_draft(conn, user.id, draft_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Draft not found")
+    return RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.get("/sheets", response_class=HTMLResponse)

@@ -6,12 +6,20 @@
   <p class="muted">For pickup {{ sheet.window }}, near {{ sheet.area }}.</p>
   {% if sheet.problems %}
   <div class="warning no-print" role="alert">
-    <strong>Check before sharing.</strong> The model's note does not fully match the directory:
+    <strong>Saved with problems the volunteer confirmed checking:</strong>
     <ul>{% for p in sheet.problems %}<li>{{ p }}</li>{% endfor %}</ul>
-    Use the pantry details below, which come straight from the directory.
+    The pantry details below come straight from the directory.
   </div>
   {% endif %}
   <p class="sheet-text">{{ sheet.model_text }}</p>
+  {% if sheet.edited %}
+  <details class="no-print muted small">
+    <summary>Reviewed and edited by the volunteer. Show what the model wrote.</summary>
+    <p class="sheet-text">{{ sheet.original_text }}</p>
+  </details>
+  {% elif sheet.reviewed %}
+  <p class="no-print muted small">Reviewed by the volunteer and saved as the model wrote it.</p>
+  {% endif %}
 </div>
 
 <div class="card">

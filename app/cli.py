@@ -80,22 +80,22 @@ def _percentile(values: list[float], pct: float) -> float:
 
 
 def latency_report(engine: Engine) -> str:
-    """Summarize how long the model took per saved sheet, for the README."""
+    """Summarize every model reply (drafts and older sheets), for the README."""
     from sqlalchemy import select
 
-    from app.db import referral_sheets
+    from app.db import referral_sheets, sheet_drafts
 
+    cols = lambda t: (t.c.latency_ms, t.c.completion_tokens, t.c.check_problems_json, t.c.model_name)  # noqa: E731
     with engine.connect() as conn:
-        rows = conn.execute(
-            select(
-                referral_sheets.c.latency_ms,
-                referral_sheets.c.completion_tokens,
-                referral_sheets.c.check_problems_json,
-                referral_sheets.c.model_name,
-            )
+        # Every model reply is a draft (problems as first written, before review),
+        # plus sheets saved before drafts existed, which have no draft.
+        rows = conn.execute(select(*cols(sheet_drafts))).all()
+        drafted = select(sheet_drafts.c.saved_sheet_id).where(sheet_drafts.c.saved_sheet_id.is_not(None))
+        rows += conn.execute(
+            select(*cols(referral_sheets)).where(referral_sheets.c.id.not_in(drafted))
         ).all()
     if not rows:
-        return "No saved sheets yet. Write a few referral sheets, then run this again."
+        return "No model replies yet. Write a few referral sheets, then run this again."
 
     latencies = [r.latency_ms for r in rows]
     rates = [
@@ -106,7 +106,7 @@ def latency_report(engine: Engine) -> str:
     flagged = sum(1 for r in rows if json.loads(r.check_problems_json))
     models = ", ".join(sorted({r.model_name for r in rows}))
     lines = [
-        f"Sheets measured: {len(rows)} (model: {models})",
+        f"Model replies measured: {len(rows)} (model: {models})",
         f"Model latency per sheet: median {_percentile(latencies, 50) / 1000:.1f} s, "
         f"p90 {_percentile(latencies, 90) / 1000:.1f} s, "
         f"min {min(latencies) / 1000:.1f} s, max {max(latencies) / 1000:.1f} s",
@@ -114,7 +114,7 @@ def latency_report(engine: Engine) -> str:
     if rates:
         lines.append(f"Generation speed: median {_percentile(rates, 50):.1f} tokens/s")
     lines.append(
-        f"Sheets flagged by the output check: {flagged} of {len(rows)} "
+        f"Replies flagged by the output check before review: {flagged} of {len(rows)} "
         f"({100 * flagged / len(rows):.0f}%)"
     )
     return "\n".join(lines)

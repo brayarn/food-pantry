@@ -88,9 +88,14 @@ connections only from instances in the app's security group.
    instance's private IP, with the API key.
 5. vLLM returns the note. The app checks its phone numbers and times against
    the directory and records the latency.
-6. The app saves the sheet in `referral_sheets` with the user's ID and
-   redirects to `/sheets/<id>`. Later reads of that page are filtered by the
-   signed-in user's ID.
+6. The app stores the note as a draft in `sheet_drafts` with the user's ID
+   and shows it for review: the note in an editable box, the problems the
+   check found, and the directory's details. Nothing is saved yet.
+7. The volunteer fixes the note and clicks **Save sheet**. The app re-checks
+   the edited text (if problems remain, the volunteer must confirm they
+   checked them), saves it in `referral_sheets`, and links the draft so the
+   model's original wording is kept. Later reads of `/sheets/<id>` are
+   filtered by the signed-in user's ID.
 
 ## Running locally
 

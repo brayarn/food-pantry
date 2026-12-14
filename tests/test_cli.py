@@ -56,7 +56,7 @@ def test_gives_up_after_three_bad_attempts(engine):
 
 
 def test_latency_report_with_no_sheets(engine):
-    assert "No saved sheets yet" in latency_report(engine)
+    assert "No model replies yet" in latency_report(engine)
 
 
 def test_latency_report_summarizes_saved_sheets(engine):
@@ -76,8 +76,8 @@ def test_latency_report_summarizes_saved_sheets(engine):
                 )
             )
     report = latency_report(engine)
-    assert "Sheets measured: 3 (model: tiny-model)" in report
+    assert "Model replies measured: 3 (model: tiny-model)" in report
     assert "median 6.0 s" in report
     assert "min 4.0 s, max 8.0 s" in report
     assert "median 15.0 tokens/s" in report  # 20, 15, 12.5 tokens/s
-    assert "flagged by the output check: 1 of 3 (33%)" in report
+    assert "flagged by the output check before review: 1 of 3 (33%)" in report

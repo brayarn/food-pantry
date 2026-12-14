@@ -235,8 +235,9 @@ window for the regular user, so they have separate cookies.
 2. **The regular user signs in separately.** In the private window, sign in
    as `volunteer1`.
 3. **Generate and save a result.** Search ZIP `20747`, Saturday, 09:00–12:00,
-   then **Write a referral sheet**. Wait for the sheet, which can take up to a
-   minute. It is saved automatically. Copy its address (`/sheets/<N>`).
+   then **Write a referral sheet**. Wait for the draft, which can take up to a
+   minute. Review the note, fix anything the check flagged, and click **Save
+   sheet**. Copy the saved sheet's address (`/sheets/<N>`).
 4. **Log out, and new input needs a login.** Click **Log out**. Opening
    `http://<APP_PUBLIC_IP>/search?area=20747&day=5&start=09:00&end=12:00`
    sends you to the sign-in page. From your laptop, a direct request is refused:
