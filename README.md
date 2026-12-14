@@ -177,13 +177,12 @@ _To be filled in from the deployed system (DEPLOY.md, Parts 4–6)._
 | 2 | Regular user signs in from a separate browser session | Pass. Signed in as volunteer1 in a private window(incognito) while the admin stayed signed in in the normal window.|
 | 3 | Regular user generates and saves a sheet | Pass. Searched 20782, Saturday 09:00–12:00: 4 pantries. Wrote a sheet in 10 s; saved as /sheets/3|
 | 4 | After logout, new input requires login (`POST /sheets` → 401) | Pass. After logout, search http://44.223.21.238/search?area=20782&day=5&start=09:00&end=12:00 redirected to login(http://44.223.21.238/login). Additionally, a curl curl -i -X POST http://44.223.21.238/sheets -d "area=20747&day=5&start=09:00&end=12:00" returned a 401l {"detail":"Sign in required"}% result.|
-| 5 | Application restarted (`docker compose restart app`) | |
-| 6 | Regular user signs in again and retrieves the saved sheet | |
-| 7 | Regular user's account creation is denied (403) and no account is created | |
-| 8 | Admin deletes the regular user | |
-| 9 | Deleted user's existing session and fresh login both fail | |
-| 10 | Database and vLLM unreachable from the internet | |
-
+| 5 | Application restarted (`docker compose restart app`) | Pass. Ran `docker compose restart app`; `docker compose ps` showed the app running.  |
+| 6 | Regular user signs in again and retrieves the saved sheet |Pass. Signed in as `volunteer1`. My sheets listed the sheet from check 3 with the same text.|
+| 7 | Regular user's account creation is denied (403) and no account is created | Pass. Account creation is denied.|
+| 8 | Admin deletes the regular user | Pass. Deleted user `volunteer1` from manage accounts.|
+| 9 | Deleted user's existing session and fresh login both fail | Pass. Refreshing `.../sheets/3` in the user's window redirected to `/login`; signing in with the old password showed "Invalid username or password."|
+| 10 | Database and vLLM unreachable from the internet | Pass. A curl |Pass. Both curl 23.20.163.39:5000 and curl 44.223.21.238:5432 requests timed out. Docker compose ps only shows nginx only publishing a port 80.|
 **Request trace:** _app log line and matching vLLM log line._
 
 **Measurement:** _output of `docker compose exec app latency-report`, with the
