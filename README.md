@@ -183,6 +183,8 @@ _To be filled in from the deployed system (DEPLOY.md, Parts 4–6)._
 | 8 | Admin deletes the regular user | Pass. Deleted user `volunteer1` from manage accounts.|
 | 9 | Deleted user's existing session and fresh login both fail | Pass. Refreshing `.../sheets/3` in the user's window redirected to `/login`; signing in with the old password showed "Invalid username or password."|
 | 10 | Database and vLLM unreachable from the internet | Pass. Pass. Both curl 23.20.163.39:5000 and curl 44.223.21.238:5432 requests timed out. Docker compose ps only shows nginx only publishing a port 80.|
+
+
 **Request trace:** _app log line and matching vLLM log line._
 
 **Measurement:** _output of `docker compose exec app latency-report`, with the
