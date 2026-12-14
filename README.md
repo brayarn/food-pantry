@@ -190,7 +190,43 @@ _To be filled in from the deployed system (DEPLOY.md, Parts 4–6)._
 **Measurement:** _output of `docker compose exec app latency-report`, with the
 model name and what was measured._
 
+**Load test** (`docker compose exec app load-test`, run 2026-12-14 from the app
+instance). Each level sends that many copies of the real prompt for
+20747, Saturday 9:00 AM to 12:00 PM (5 pantries) to vLLM at the same moment.
+Model: HuggingFaceTB/SmolLM2-135M-Instruct, float32, on an m7i-flex.large
+(2 vCPUs, 8 GB, no GPU); max_tokens = 250. Latency is measured in the app from
+sending the request to receiving the full reply. One round per level.
+
+| Simultaneous requests | Succeeded | Median latency (s) | p90 latency (s) | Slowest (s) | Server tokens/s | Sheets per minute |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1/1 | 16.9 | 16.9 | 16.9 | 14.8 | 3.6 |
+| 5 | 5/5 | 21.3 | 21.3 | 21.3 | 58.7 | 14.1 |
+| 10 | 10/10 | 28.1 | 28.1 | 28.1 | 85.9 | 21.4 |
+| 20 | 20/20 | 41.8 | 41.8 | 41.8 | 117.0 | 28.7 |
+
 **Design decision with evidence:** _to be written from the measurements._
+**If twenty times as many requests arrived at once, the vLLM server would
+limit throughput first.** The database search and page rendering take
+milliseconds; generating a sheet takes 17 seconds on the model instance's
+2 vCPUs.
+
+The load test shows what happens. vLLM batches simultaneous requests, so going
+from 1 to 20 at once raised each request's latency only 2.5x (16.9 s to
+41.8 s) while total output rose 7.9x (14.8 to 117 tokens/s), and all 20
+succeeded. But the gains shrink with each step (4.0x from 1 to 5, 1.5x from
+5 to 10, 1.4x from 10 to 20) as the CPU saturates. Between 5 and 20 requests,
+each extra simultaneous request added about 1.4 s to everyone's wait. If that
+trend continued (an extrapolation, not measured), around 75 simultaneous
+requests would pass the app's 120 s timeout for the model, and users would see
+"the model server is not responding."
+
+The test also found that every reply used the full 250-token limit: the
+prompt asks for 3 to 5 sentences (about 100 tokens), but SmolLM2-135M does not
+stop on its own. Time per sheet is therefore set by `VLLM_MAX_TOKENS`, which
+makes it the cheapest lever: a lower limit shortens every request, at the risk
+of cutting a note off mid-sentence. Beyond that, the options are a model that
+stops when it is done, more model instances behind a load balancer, or a GPU
+instance.
 
 ## AI use
 
