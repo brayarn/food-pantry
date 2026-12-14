@@ -43,6 +43,9 @@ class Settings:
     vllm_model: str = "Qwen/Qwen2.5-0.5B-Instruct"
     vllm_timeout_seconds: float = 120.0
     vllm_max_tokens: int = 250
+    # At most this many model requests at once; others wait (see app/limiter.py).
+    vllm_max_concurrent: int = 20
+    vllm_queue_wait_seconds: float = 60.0
 
 
 def get_settings() -> Settings:
@@ -60,4 +63,6 @@ def get_settings() -> Settings:
         vllm_model=env("VLLM_MODEL", "Qwen/Qwen2.5-0.5B-Instruct"),
         vllm_timeout_seconds=float(env("VLLM_TIMEOUT_SECONDS", "120")),
         vllm_max_tokens=int(env("VLLM_MAX_TOKENS", "250")),
+        vllm_max_concurrent=int(env("VLLM_MAX_CONCURRENT", "20")),
+        vllm_queue_wait_seconds=float(env("VLLM_QUEUE_WAIT_SECONDS", "60")),
     )

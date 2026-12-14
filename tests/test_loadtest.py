@@ -2,6 +2,7 @@ import threading
 import time
 
 from app.llm import Generation, ModelUnavailable
+from app.limiter import LimitedWriter
 from app.loadtest import LevelResult, csv_rows, markdown_table, run_level
 
 MESSAGES = [{"role": "user", "content": "hi"}]
@@ -62,8 +63,17 @@ def test_markdown_and_csv_output():
                     latencies_ms=[2000, 4000, 6000, 8000, 10000], tokens=500)
     empty = LevelResult(concurrency=20, rounds=1, wall_seconds=30.0, failures=20)
     table = markdown_table([r, empty])
-    assert "| 5 | 5/5 | 6.0 | 10.0 | 10.0 | 50.0 | 30.0 |" in table
-    assert "| 20 | 0/20 | n/a | n/a | n/a | 0.0 | 0.0 |" in table
+    assert "| 5 | 5/5 | 0 | 6.0 | 10.0 | 10.0 | 50.0 | 30.0 |" in table
+    assert "| 20 | 0/20 | 0 | n/a | n/a | n/a | 0.0 | 0.0 |" in table
     rows = csv_rows([r]).splitlines()
     assert rows[0].startswith("concurrency,")
-    assert rows[1] == "5,5,5,0,6.000,10.000,10.000,50.00,30.00,10.00"
+    assert rows[1] == "5,5,5,0,0,6.000,10.000,10.000,50.00,30.00,10.00"
+
+
+def test_requests_beyond_the_limit_are_counted_as_turned_away():
+    # 6 at once through a 2-slot limit that waits only 10 ms: 4 are turned away.
+    limited = LimitedWriter(SlowWriter(), max_concurrent=2, wait_seconds=0.01)
+    result = run_level(limited, MESSAGES, concurrency=6)
+    assert result.succeeded == 2
+    assert result.busy == 4
+    assert result.failures == 0

@@ -12,6 +12,7 @@ from sqlalchemy.engine import Engine
 from app import directory, sheets
 from app.accounts import User
 from app.deps import current_user, get_engine, templates
+from app.limiter import ModelBusy
 from app.llm import ModelUnavailable, build_messages, check_output
 from app.search import WEEKDAYS, SearchError, search, validate_query
 
@@ -124,6 +125,16 @@ def create_sheet(
 
     try:
         generation = request.app.state.writer.write(build_messages(result))
+    except ModelBusy as exc:
+        response = _results(
+            request, user, result, latest, form,
+            error=f"The model is busy writing {exc.limit} other notes right now, so no "
+                  "note was written. The pantries above are still correct; try again "
+                  "in a minute.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+        response.headers["Retry-After"] = "60"
+        return response
     except ModelUnavailable:
         return _results(
             request, user, result, latest, form,

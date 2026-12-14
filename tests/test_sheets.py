@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 
 from app import accounts
 from app.db import referral_sheets, sheet_drafts
+from app.limiter import LimitedWriter
 from app.main import create_app
 from tests.helpers import FakeWriter, browser, load_sample, login
 
@@ -209,4 +210,20 @@ def test_deleting_an_account_deletes_its_drafts_and_sheets(app, writer):
         ).scalar_one()
         accounts.delete_user(conn, alice_id)
     assert count(app, referral_sheets) == 0
+    assert count(app, sheet_drafts) == 0
+
+
+def test_a_full_model_turns_requests_away_with_a_clear_message(app, writer):
+    limited = LimitedWriter(writer, max_concurrent=1, wait_seconds=0.01)
+    app.state.writer = limited
+    limited._slots.acquire()  # someone else's note is being written
+    try:
+        response = signed_in(app).post("/sheets", data=QUERY)
+    finally:
+        limited._slots.release()
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "60"
+    assert "The model is busy writing 1 other notes" in response.text
+    assert "Test Pantry Alpha" in response.text  # search results still shown
+    assert writer.calls == []
     assert count(app, sheet_drafts) == 0

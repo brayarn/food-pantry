@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from app.config import Settings, get_settings
 from app.db import make_engine
 from app.deps import SESSION_COOKIE, NotAuthenticated
+from app.limiter import LimitedWriter
 from app.llm import VLLMWriter
 from app.routes import admin, auth, referrals
 
@@ -22,12 +23,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Pantry Referral Guide")
     app.state.settings = settings
     app.state.engine = make_engine(settings.database_url)
-    app.state.writer = VLLMWriter(
-        base_url=settings.vllm_base_url,
-        api_key=settings.vllm_api_key,
-        model=settings.vllm_model,
-        timeout=settings.vllm_timeout_seconds,
-        max_tokens=settings.vllm_max_tokens,
+    app.state.writer = LimitedWriter(
+        VLLMWriter(
+            base_url=settings.vllm_base_url,
+            api_key=settings.vllm_api_key,
+            model=settings.vllm_model,
+            timeout=settings.vllm_timeout_seconds,
+            max_tokens=settings.vllm_max_tokens,
+        ),
+        max_concurrent=settings.vllm_max_concurrent,
+        wait_seconds=settings.vllm_queue_wait_seconds,
     )
 
     @app.exception_handler(NotAuthenticated)

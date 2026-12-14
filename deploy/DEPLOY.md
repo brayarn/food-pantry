@@ -314,6 +314,21 @@ Options: `--levels 1,2,4,8` to choose the levels, `--rounds 2` to repeat each
 level, `--csv /tmp/load.csv` to also save a CSV (copy it out with
 `docker compose cp app:/tmp/load.csv .`).
 
+**The app's request limit.** The app lets at most `VLLM_MAX_CONCURRENT` (20)
+notes be written at once; others wait up to `VLLM_QUEUE_WAIT_SECONDS` (60) for
+a slot, then get "The model is busy" instead of a two-minute timeout. To see
+it work, send more requests than the limit through it:
+
+```bash
+docker compose exec app load-test --levels 30 --limit 20 --wait 60
+```
+
+The "Turned away (busy)" column counts the requests the limit refused. To see
+it in the browser, set `VLLM_MAX_CONCURRENT=1` and `VLLM_QUEUE_WAIT_SECONDS=5`
+in `.env`, run `docker compose up -d`, and click **Write a referral sheet** in
+two browser windows at once: the second gets the busy message. Set both back
+and run `docker compose up -d` again afterwards.
+
 ## Part 5c. Compare two models
 
 vLLM serves one model at a time, so this runs the same 10 searches through

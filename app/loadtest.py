@@ -9,8 +9,12 @@ and records each reply's latency and token count.
     docker compose exec app load-test --levels 1,2,4,8 --rounds 2
 
 It calls vLLM directly (the same client and prompt the app uses), so it
-measures the model server, not nginx or the database. Run it when nobody is
-using the app: it keeps the model busy for a few minutes.
+measures the model server, not nginx or the database. With --limit, requests
+go through the app's request limit first (app/limiter.py), and those it turns
+away are counted. Run it when nobody is using the app: it keeps the model busy
+for a few minutes.
+
+    docker compose exec app load-test --levels 30 --limit 20 --wait 60
 """
 
 import argparse
@@ -21,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from app.limiter import LimitedWriter, ModelBusy
 from app.llm import Generation, ModelUnavailable, build_messages
 from app.search import SearchResult, search, validate_query
 
@@ -49,6 +54,7 @@ class LevelResult:
     latencies_ms: list[int] = field(default_factory=list)
     tokens: int = 0
     failures: int = 0
+    busy: int = 0  # turned away by the app's request limit (--limit)
 
     @property
     def attempted(self) -> int:
@@ -88,16 +94,20 @@ def run_level(writer, messages: list[dict], concurrency: int, rounds: int = 1) -
     def one(_):
         try:
             return writer.write(messages)
+        except ModelBusy:
+            return "busy"
         except ModelUnavailable:
             return None
 
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         for _ in range(rounds):
             started = time.perf_counter()
-            replies: list[Generation | None] = list(pool.map(one, range(concurrency)))
+            replies: list[Generation | str | None] = list(pool.map(one, range(concurrency)))
             result.wall_seconds += time.perf_counter() - started
             for reply in replies:
-                if reply is None:
+                if reply == "busy":
+                    result.busy += 1
+                elif reply is None:
                     result.failures += 1
                 else:
                     result.latencies_ms.append(reply.latency_ms)
@@ -111,13 +121,13 @@ def _fmt(value: float | None, digits: int = 1) -> str:
 
 def markdown_table(results: list[LevelResult]) -> str:
     lines = [
-        "| Simultaneous requests | Succeeded | Median latency (s) | p90 latency (s) "
-        "| Slowest (s) | Server tokens/s | Sheets per minute |",
-        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Simultaneous requests | Succeeded | Turned away (busy) | Median latency (s) "
+        "| p90 latency (s) | Slowest (s) | Server tokens/s | Sheets per minute |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for r in results:
         lines.append(
-            f"| {r.concurrency} | {r.succeeded}/{r.attempted} | {_fmt(r.median_s)} "
+            f"| {r.concurrency} | {r.succeeded}/{r.attempted} | {r.busy} | {_fmt(r.median_s)} "
             f"| {_fmt(r.latency_s(90))} | {_fmt(r.latency_s(100))} "
             f"| {r.tokens_per_s:.1f} | {r.requests_per_min:.1f} |"
         )
@@ -125,10 +135,10 @@ def markdown_table(results: list[LevelResult]) -> str:
 
 
 def csv_rows(results: list[LevelResult]) -> str:
-    rows = ["concurrency,attempted,succeeded,failures,median_s,p90_s,max_s,tokens_per_s,requests_per_min,wall_s"]
+    rows = ["concurrency,attempted,succeeded,failures,busy,median_s,p90_s,max_s,tokens_per_s,requests_per_min,wall_s"]
     for r in results:
         rows.append(
-            f"{r.concurrency},{r.attempted},{r.succeeded},{r.failures},"
+            f"{r.concurrency},{r.attempted},{r.succeeded},{r.failures},{r.busy},"
             f"{_fmt(r.median_s, 3)},{_fmt(r.latency_s(90), 3)},{_fmt(r.latency_s(100), 3)},"
             f"{r.tokens_per_s:.2f},{r.requests_per_min:.2f},{r.wall_seconds:.2f}"
         )
@@ -162,6 +172,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--start", default="09:00")
     parser.add_argument("--end", default="12:00")
     parser.add_argument("--csv", help="also write the results to this CSV file")
+    parser.add_argument("--limit", type=int,
+                        help="send requests through the app's request limit with this many slots")
+    parser.add_argument("--wait", type=float, default=60.0,
+                        help="with --limit: seconds a request waits for a slot (default 60)")
     args = parser.parse_args(argv)
     levels = [int(x) for x in args.levels.split(",") if x.strip()]
 
@@ -177,7 +191,11 @@ def main(argv: list[str] | None = None) -> None:
         max_tokens=settings.vllm_max_tokens,
     )
 
+    if args.limit:
+        writer = LimitedWriter(writer, args.limit, args.wait)
     print(f"Model: {settings.vllm_model} at {settings.vllm_base_url}")
+    if args.limit:
+        print(f"Through the app's request limit: {args.limit} at once, waiting up to {args.wait:.0f} s")
     print(f"Prompt: {described}; max_tokens={settings.vllm_max_tokens}")
     print("Warming up with one request ...", flush=True)
     warm = run_level(writer, messages, 1)
@@ -190,7 +208,7 @@ def main(argv: list[str] | None = None) -> None:
         r = run_level(writer, messages, level, args.rounds)
         print(
             f"  done in {r.wall_seconds:.1f} s: median {_fmt(r.median_s)} s, "
-            f"{r.tokens_per_s:.1f} tokens/s, {r.failures} failed",
+            f"{r.tokens_per_s:.1f} tokens/s, {r.busy} turned away, {r.failures} failed",
             flush=True,
         )
         results.append(r)
