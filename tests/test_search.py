@@ -121,3 +121,23 @@ def test_search_requires_sign_in(app):
 )
 def test_is_weekly(frequency, weekly):
     assert is_weekly(frequency) is weekly
+
+
+def test_directions_and_phone_links_come_from_the_directory(conn):
+    load_sample(conn)
+    bravo = run(conn, "20747", SATURDAY, 9 * 60, 12 * 60).matches[1]
+    assert bravo.directions_url == (
+        "https://www.google.com/maps/dir/?api=1&destination="
+        "200+Sample+St%2C+Capitol+Heights%2C+MD+20743"
+    )
+    assert bravo.phone_url == "tel:+15550100202"
+
+
+def test_search_page_links_directions(app):
+    with app.state.engine.begin() as conn:
+        load_sample(conn)
+    client = browser(app)
+    login(client, "alice", "alice password")
+    page = client.get("/search", params={"area": "20747", "day": "5", "start": "09:00", "end": "12:00"})
+    assert "https://www.google.com/maps/dir/?api=1&amp;destination=100+Example+Ave" in page.text
+    assert 'href="tel:+15550100101"' in page.text

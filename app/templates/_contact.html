@@ -1,0 +1,3 @@
+<p>{{ m.full_address }}{% if m.distance_miles is not none %} · {{ m.distance_miles }} mi{% endif %}<br>
+  {% if m.phone %}Phone: {% if m.phone_url %}<a href="{{ m.phone_url }}">{{ m.phone }}</a>{% else %}{{ m.phone }}{% endif %}{% else %}No phone listed{% endif %}
+  <span class="no-print"> · <a href="{{ m.directions_url }}" target="_blank" rel="noopener">Directions</a></span></p>

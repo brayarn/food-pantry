@@ -24,8 +24,7 @@
 {% for m in result.matches %}
 <div class="card">
   <h2>{{ m.name }}</h2>
-  <p>{{ m.full_address }}{% if m.distance_miles is not none %} · {{ m.distance_miles }} mi{% endif %}<br>
-     {% if m.phone %}Phone: {{ m.phone }}{% else %}No phone listed{% endif %}</p>
+  {% include "_contact.html" %}
   {% include "_slots.html" %}
 </div>
 {% else %}

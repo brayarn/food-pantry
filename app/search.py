@@ -10,6 +10,7 @@ import math
 import re
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
+from urllib.parse import quote_plus
 
 from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
@@ -123,6 +124,17 @@ class Match:
         place = ", ".join(p for p in (self.city, self.state) if p)
         tail = " ".join(p for p in (place, self.zip) if p)
         return f"{self.address}, {tail}" if tail else self.address
+
+    @property
+    def directions_url(self) -> str:
+        """Google Maps directions to the directory's address (never the model's)."""
+        return "https://www.google.com/maps/dir/?api=1&destination=" + quote_plus(self.full_address)
+
+    @property
+    def phone_url(self) -> str | None:
+        """A tel: link so the number can be tapped on a phone."""
+        digits = re.sub(r"\D", "", self.phone or "")
+        return f"tel:+1{digits[-10:]}" if len(digits) >= 10 else None
 
     def to_dict(self) -> dict:
         return asdict(self)

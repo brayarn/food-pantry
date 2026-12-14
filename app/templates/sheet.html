@@ -26,7 +26,7 @@
   <h2>Pantry details</h2>
   {% for m in sheet.matches %}
   <h3>{{ m.name }}</h3>
-  <p>{{ m.full_address }}<br>{% if m.phone %}Phone: {{ m.phone }}{% else %}No phone listed{% endif %}</p>
+  {% include "_contact.html" %}
   {% include "_slots.html" %}
   {% endfor %}
   <p class="muted small">Source: {{ attribution }}{% if sheet.directory_pulled_at %}, pulled {{ sheet.directory_pulled_at.strftime("%Y-%m-%d") }}{% endif %}. Hours change: call ahead.</p>
